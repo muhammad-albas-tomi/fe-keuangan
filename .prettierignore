@@ -1,4 +1,5 @@
 package-lock.json
 pnpm-lock.yaml
-yarn.locksrc/shared/budget-engine/
+yarn.lock
+src/shared/budget-engine/
 src/routeTree.gen.ts
