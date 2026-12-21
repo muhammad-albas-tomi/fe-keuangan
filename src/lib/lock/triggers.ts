@@ -27,18 +27,20 @@ export function useIdleLock(timeoutMs: number) {
   useEffect(() => {
     if (!unlocked) return
 
-    let lastActivity = Date.now()
+    // Jam monotonik: jam dinding bisa mundur (NTP, DST, ubah manual) dan
+    // membuat selisih negatif sehingga kunci tertunda.
+    let lastActivity = performance.now()
     let timer: ReturnType<typeof setTimeout> | undefined
 
     const markActive = () => {
-      lastActivity = Date.now()
+      lastActivity = performance.now()
     }
     const check = () => {
-      const idleFor = Date.now() - lastActivity
+      const idleFor = performance.now() - lastActivity
 
       if (idleFor >= timeoutMs) {
         // Tanpa PIN tidak ada yang dikunci; periksa lagi setelah satu periode.
-        lastActivity = Date.now()
+        lastActivity = performance.now()
         void lockIfPinSet()
         timer = setTimeout(check, timeoutMs)
       } else {
