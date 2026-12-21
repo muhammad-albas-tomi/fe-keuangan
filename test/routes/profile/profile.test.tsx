@@ -1,0 +1,473 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+
+import { ApiError } from '#/lib/errors/api-error'
+import { AuthProvider } from '#/lib/auth/context'
+import { authStore, defaultInitState } from '#/lib/auth/store'
+import { profileNavigation } from '#/lib/profile/navigation'
+import { Route } from '#/routes/(authenticated)/profile/index'
+
+import { makeSession, makeUser } from '../../lib/auth/fixtures'
+
+const mockNavigate = jest.fn()
+const mockSignOut = jest.fn()
+const mockDeleteAccount = jest.fn()
+const mockFetchProfile = jest.fn()
+const mockUpdateProfile = jest.fn()
+const mockCountPending = jest.fn()
+
+jest.mock('@tanstack/react-router', () => ({
+  ...jest.requireActual<object>('@tanstack/react-router'),
+  useNavigate: () => mockNavigate,
+}))
+jest.mock('#/lib/auth', () => ({
+  ...jest.requireActual<object>('#/lib/auth'),
+  signOutAction: (...args: Array<unknown>) => mockSignOut(...args),
+  deleteAccountAction: (...args: Array<unknown>) => mockDeleteAccount(...args),
+}))
+jest.mock('#/lib/profile/api', () => ({
+  ...jest.requireActual<object>('#/lib/profile/api'),
+  fetchProfile: () => mockFetchProfile(),
+  updateProfile: (...args: Array<unknown>) => mockUpdateProfile(...args),
+}))
+jest.mock('#/lib/db/outbox', () => ({
+  countPending: () => mockCountPending(),
+}))
+
+const ProfilePage = Route.options.component as React.ComponentType
+
+function apiError(status: number, code: string, attr: string | null = null) {
+  return new ApiError(
+    {
+      type: status === 409 ? 'conflictError' : 'clientError',
+      errors: [{ code, detail: code, attr }],
+      timestamp: '2026-12-21T03:00:00.000Z',
+    },
+    status,
+  )
+}
+
+function setOnline(online: boolean) {
+  jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(online)
+  act(() => {
+    window.dispatchEvent(new Event(online ? 'online' : 'offline'))
+  })
+}
+
+async function renderPage() {
+  await act(async () => {
+    render(
+      <AuthProvider>
+        <QueryClientProvider
+          client={
+            new QueryClient({ defaultOptions: { queries: { retry: false } } })
+          }
+        >
+          <ProfilePage />
+        </QueryClientProvider>
+      </AuthProvider>,
+    )
+  })
+}
+
+describe('routes/(authenticated)/profile', () => {
+  let toSignIn: jest.SpyInstance
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    authStore.setState(defaultInitState)
+    authStore.getState().setSession(makeSession('access'))
+    mockFetchProfile.mockResolvedValue(makeUser())
+    mockCountPending.mockResolvedValue(0)
+    toSignIn = jest
+      .spyOn(profileNavigation, 'toSignIn')
+      .mockImplementation(() => undefined)
+  })
+
+  afterEach(() => {
+    jest.restoreAllMocks()
+  })
+
+  describe('tampilan', () => {
+    it('menampilkan akun, preferensi, keamanan, keluar, dan zona berbahaya', async () => {
+      await renderPage()
+
+      expect(screen.getByRole('heading', { name: 'Profil' })).toBeVisible()
+      expect(screen.getByLabelText('Nama')).toHaveValue('Budi')
+      expect(screen.getByLabelText('Username')).toHaveValue('budi')
+
+      const email = screen.getByLabelText('Email')
+
+      expect(email).toHaveValue('budi@example.com')
+      expect(email).toHaveAttribute('readonly')
+      expect(screen.getByLabelText('Zona waktu')).toHaveValue('Asia/Jakarta')
+      expect(screen.getByLabelText('Tanggal mulai periode')).toHaveValue('1')
+      expect(
+        screen.getByLabelText('Tanggal mulai periode'),
+      ).toHaveAccessibleDescription(
+        /Untuk tanggal 29–31, bulan yang lebih pendek memulai periode di hari terakhir/,
+      )
+      expect(screen.getByRole('heading', { name: 'Keamanan' })).toBeVisible()
+      expect(screen.getByRole('button', { name: 'Keluar' })).toBeEnabled()
+      expect(
+        screen.getByRole('heading', { name: 'Zona berbahaya' }),
+      ).toBeVisible()
+    })
+
+    it('tombol simpan nonaktif sampai ada perubahan', async () => {
+      const user = userEvent.setup()
+
+      await renderPage()
+
+      const save = screen.getByRole('button', { name: 'Simpan perubahan' })
+
+      expect(save).toBeDisabled()
+      await user.type(screen.getByLabelText('Nama'), ' Santoso')
+      expect(save).toBeEnabled()
+    })
+
+    it('profil dari server yang lebih baru memperbarui sesi dan isian yang belum diedit', async () => {
+      mockFetchProfile.mockResolvedValue(makeUser({ name: 'Budi dari HP' }))
+
+      await renderPage()
+
+      await waitFor(() =>
+        expect(screen.getByLabelText('Nama')).toHaveValue('Budi dari HP'),
+      )
+      expect(authStore.getState().user?.name).toBe('Budi dari HP')
+    })
+
+    it('isian yang sedang diedit tidak ditimpa pembaruan dari server', async () => {
+      const user = userEvent.setup()
+      let resolve!: (value: ReturnType<typeof makeUser>) => void
+
+      mockFetchProfile.mockReturnValue(
+        new Promise((res) => {
+          resolve = res
+        }),
+      )
+      await renderPage()
+      await user.type(screen.getByLabelText('Nama'), ' X')
+      await act(async () => {
+        resolve(makeUser({ name: 'Budi dari HP', username: 'budi_hp' }))
+      })
+
+      await waitFor(() =>
+        expect(screen.getByLabelText('Username')).toHaveValue('budi_hp'),
+      )
+      expect(screen.getByLabelText('Nama')).toHaveValue('Budi X')
+    })
+
+    it('offline: pemberitahuan, simpan, keluar, dan hapus akun dinonaktifkan', async () => {
+      await renderPage()
+      setOnline(false)
+
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Kamu sedang offline',
+      )
+      expect(
+        screen.getByRole('button', { name: 'Simpan perubahan' }),
+      ).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Keluar' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: /Hapus akun/ })).toBeDisabled()
+    })
+  })
+
+  describe('simpan profil', () => {
+    it('mengirim hanya field yang berubah, menormalkan, lalu memperbarui sesi', async () => {
+      const user = userEvent.setup()
+      const updated = makeUser({
+        name: 'Budi Santoso',
+        timezone: 'Asia/Makassar',
+        periodStartDay: 25,
+      })
+
+      mockUpdateProfile.mockResolvedValue(updated)
+      await renderPage()
+
+      await user.clear(screen.getByLabelText('Nama'))
+      await user.type(screen.getByLabelText('Nama'), ' Budi Santoso ')
+      await user.selectOptions(
+        screen.getByLabelText('Zona waktu'),
+        'Asia/Makassar',
+      )
+      await user.selectOptions(
+        screen.getByLabelText('Tanggal mulai periode'),
+        '25',
+      )
+      await user.click(screen.getByRole('button', { name: 'Simpan perubahan' }))
+
+      expect(mockUpdateProfile).toHaveBeenCalledWith({
+        name: 'Budi Santoso',
+        timezone: 'Asia/Makassar',
+        periodStartDay: 25,
+      })
+      expect(await screen.findByRole('status')).toHaveTextContent(
+        'Perubahan disimpan.',
+      )
+      expect(authStore.getState().user).toEqual(updated)
+      expect(
+        screen.getByRole('button', { name: 'Simpan perubahan' }),
+      ).toBeDisabled()
+    })
+
+    it('username huruf besar otomatis jadi huruf kecil', async () => {
+      const user = userEvent.setup()
+
+      await renderPage()
+      await user.clear(screen.getByLabelText('Username'))
+      await user.type(screen.getByLabelText('Username'), 'Budi.Baru')
+
+      expect(screen.getByLabelText('Username')).toHaveValue('budi.baru')
+    })
+
+    it('validasi klien: error per field dan tidak memanggil API', async () => {
+      const user = userEvent.setup()
+
+      await renderPage()
+      await user.clear(screen.getByLabelText('Nama'))
+      await user.clear(screen.getByLabelText('Username'))
+      await user.type(screen.getByLabelText('Username'), 'a b')
+      await user.click(screen.getByRole('button', { name: 'Simpan perubahan' }))
+
+      expect(screen.getByLabelText('Nama')).toHaveAccessibleDescription(
+        'Nama wajib diisi.',
+      )
+      expect(screen.getByLabelText('Username')).toBeInvalid()
+      expect(
+        screen.getByText(/^Username 3–30 karakter: huruf kecil/, {
+          selector: '[role="alert"]',
+        }),
+      ).toBeVisible()
+      expect(mockUpdateProfile).not.toHaveBeenCalled()
+    })
+
+    it('409 usernameTaken tampil di field username dan isian tetap', async () => {
+      const user = userEvent.setup()
+
+      mockUpdateProfile.mockRejectedValue(
+        apiError(409, 'usernameTaken', 'username'),
+      )
+      await renderPage()
+      await user.clear(screen.getByLabelText('Username'))
+      await user.type(screen.getByLabelText('Username'), 'dipakai')
+      await user.click(screen.getByRole('button', { name: 'Simpan perubahan' }))
+
+      expect(await screen.findByText('Username sudah dipakai.')).toBeVisible()
+      expect(screen.getByLabelText('Username')).toBeInvalid()
+      expect(screen.getByLabelText('Username')).toHaveValue('dipakai')
+      expect(authStore.getState().user?.username).toBe('budi')
+    })
+
+    it('error lain tampil sebagai pesan umum dan tombol aktif kembali', async () => {
+      const user = userEvent.setup()
+
+      mockUpdateProfile.mockRejectedValue(apiError(429, 'tooManyRequests'))
+      await renderPage()
+      await user.type(screen.getByLabelText('Nama'), 'x')
+      await user.click(screen.getByRole('button', { name: 'Simpan perubahan' }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Terlalu banyak percobaan',
+      )
+      expect(
+        screen.getByRole('button', { name: 'Simpan perubahan' }),
+      ).toBeEnabled()
+    })
+  })
+
+  describe('keamanan', () => {
+    it('tautan Kunci aplikasi menuju /security lewat router', async () => {
+      const user = userEvent.setup()
+
+      await renderPage()
+
+      const link = screen.getByRole('link', { name: /Kunci aplikasi/ })
+
+      expect(link).toHaveAttribute('href', '/security')
+      await user.click(link)
+      expect(mockNavigate).toHaveBeenCalledWith({ href: '/security' })
+    })
+
+    it('klik dengan modifier dibiarkan ke peramban (tab baru)', async () => {
+      const user = userEvent.setup()
+
+      const preventNavigation = (event: Event) => event.preventDefault()
+
+      document.addEventListener('click', preventNavigation)
+      await renderPage()
+      await user.keyboard('{Control>}')
+      await user.click(screen.getByRole('link', { name: /Kunci aplikasi/ }))
+
+      expect(mockNavigate).not.toHaveBeenCalled()
+      document.removeEventListener('click', preventNavigation)
+    })
+  })
+
+  describe('keluar', () => {
+    it('konfirmasi lalu keluar dan muat ulang ke layar masuk', async () => {
+      const user = userEvent.setup()
+
+      mockSignOut.mockResolvedValue(undefined)
+      await renderPage()
+      await user.click(screen.getByRole('button', { name: 'Keluar' }))
+
+      const dialog = screen.getByRole('alertdialog', {
+        name: 'Keluar dari akun?',
+      })
+
+      expect(dialog).toHaveAccessibleDescription(
+        /Data di perangkat ini ikut dihapus, termasuk PIN/,
+      )
+      expect(mockSignOut).not.toHaveBeenCalled()
+
+      await user.click(within(dialog).getByRole('button', { name: 'Keluar' }))
+
+      await waitFor(() => expect(toSignIn).toHaveBeenCalledWith())
+      expect(mockSignOut).toHaveBeenCalledTimes(1)
+    })
+
+    it('membatalkan tidak keluar', async () => {
+      const user = userEvent.setup()
+
+      await renderPage()
+      await user.click(screen.getByRole('button', { name: 'Keluar' }))
+      await user.click(screen.getByRole('button', { name: 'Batal' }))
+
+      expect(mockSignOut).not.toHaveBeenCalled()
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    })
+
+    it('memperingatkan catatan yang belum tersinkron', async () => {
+      const user = userEvent.setup()
+
+      mockCountPending.mockResolvedValue(3)
+      await renderPage()
+      await user.click(screen.getByRole('button', { name: 'Keluar' }))
+
+      await waitFor(() =>
+        expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription(
+          /3 catatan yang belum tersinkron akan hilang/,
+        ),
+      )
+    })
+  })
+
+  describe('hapus akun', () => {
+    async function openDeleteDialog() {
+      const user = userEvent.setup()
+
+      await renderPage()
+      await user.click(screen.getByRole('button', { name: /Hapus akun/ }))
+
+      return {
+        user,
+        dialog: screen.getByRole('alertdialog', { name: 'Hapus akun?' }),
+      }
+    }
+
+    it('dialog menjelaskan konsekuensi permanen dan meminta sandi', async () => {
+      const { dialog } = await openDeleteDialog()
+
+      expect(dialog).toHaveTextContent('tidak bisa dipulihkan')
+      expect(dialog).toHaveAccessibleDescription(
+        /dihapus permanen dari server dan perangkat ini/,
+      )
+      expect(within(dialog).getByLabelText('Kata sandi')).toHaveAttribute(
+        'type',
+        'password',
+      )
+      expect(
+        within(dialog).getByRole('button', { name: 'Hapus akun permanen' }),
+      ).toHaveClass('bg-red-600')
+    })
+
+    it('sandi kosong: error di field, tidak memanggil API', async () => {
+      const { user, dialog } = await openDeleteDialog()
+
+      await user.click(
+        within(dialog).getByRole('button', { name: 'Hapus akun permanen' }),
+      )
+
+      expect(
+        within(dialog).getByLabelText('Kata sandi'),
+      ).toHaveAccessibleDescription('Masukkan kata sandi untuk melanjutkan.')
+      expect(mockDeleteAccount).not.toHaveBeenCalled()
+    })
+
+    it('reauthFailed: pesan di field sandi dan dialog tetap terbuka', async () => {
+      const { user, dialog } = await openDeleteDialog()
+
+      mockDeleteAccount.mockResolvedValue({
+        ok: false,
+        message: 'Kata sandi salah.',
+        error: apiError(401, 'reauthFailed'),
+      })
+      await user.type(within(dialog).getByLabelText('Kata sandi'), 'salah')
+      await user.click(
+        within(dialog).getByRole('button', { name: 'Hapus akun permanen' }),
+      )
+
+      expect(await within(dialog).findByText('Kata sandi salah.')).toBeVisible()
+      expect(within(dialog).getByLabelText('Kata sandi')).toBeInvalid()
+      expect(toSignIn).not.toHaveBeenCalled()
+      expect(
+        within(dialog).getByRole('button', { name: 'Hapus akun permanen' }),
+      ).toBeEnabled()
+    })
+
+    it('error lain (mis. 429) tampil sebagai pesan umum di dialog', async () => {
+      const { user, dialog } = await openDeleteDialog()
+
+      mockDeleteAccount.mockResolvedValue({
+        ok: false,
+        message: 'Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.',
+        error: apiError(429, 'tooManyRequests'),
+      })
+      await user.type(within(dialog).getByLabelText('Kata sandi'), 'x')
+      await user.click(
+        within(dialog).getByRole('button', { name: 'Hapus akun permanen' }),
+      )
+
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        'Terlalu banyak percobaan',
+      )
+      expect(within(dialog).getByLabelText('Kata sandi')).not.toBeInvalid()
+    })
+
+    it('sukses: kirim sandi lalu muat ulang ke layar masuk dengan penanda akun dihapus', async () => {
+      const { user, dialog } = await openDeleteDialog()
+
+      mockDeleteAccount.mockResolvedValue({ ok: true, data: undefined })
+      await user.type(within(dialog).getByLabelText('Kata sandi'), 'rahasia123')
+      await user.click(
+        within(dialog).getByRole('button', { name: 'Hapus akun permanen' }),
+      )
+
+      await waitFor(() =>
+        expect(toSignIn).toHaveBeenCalledWith({ accountDeleted: true }),
+      )
+      expect(mockDeleteAccount).toHaveBeenCalledWith('rahasia123')
+    })
+
+    it('batal menutup dialog dan mengosongkan sandi', async () => {
+      const { user, dialog } = await openDeleteDialog()
+
+      await user.type(within(dialog).getByLabelText('Kata sandi'), 'rahasia')
+      await user.click(within(dialog).getByRole('button', { name: 'Batal' }))
+      await user.click(screen.getByRole('button', { name: /Hapus akun/ }))
+
+      expect(screen.getByLabelText('Kata sandi')).toHaveValue('')
+    })
+  })
+
+  it('tanpa pengguna sesi (sedang keluar) tidak menampilkan apa pun', async () => {
+    authStore.getState().clear('anonymous')
+    await renderPage()
+
+    expect(
+      screen.queryByRole('heading', { name: 'Profil' }),
+    ).not.toBeInTheDocument()
+  })
+})

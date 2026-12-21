@@ -1,7 +1,9 @@
 import axios from 'axios'
 
 import { env } from '#/config/env'
+import { cacheSessionUser, ensureOwner, wipeLocalData } from '#/lib/db/owner'
 import { ApiError } from '#/lib/errors/api-error'
+import { getMessageByCode } from '#/lib/errors/map'
 import type { AuthSessionDto } from '#/types/api/auth'
 import type { UserDto } from '#/types/api/user'
 import type { Response } from '#/types/response'
@@ -28,6 +30,12 @@ export const AUTH_CHANNEL_NAME = 'batas-harian:auth'
 export const NETWORK_ERROR_MESSAGE =
   'Tidak dapat terhubung ke server. Periksa koneksi internet lalu coba lagi.'
 
+export const LOCAL_DATA_ERROR_MESSAGE =
+  'Penyimpanan di perangkat tidak bisa dibuka, sehingga sesi tidak dimulai. Muat ulang aplikasi lalu coba lagi.'
+
+/** IndexedDB gagal diikat ke pemilik sesi; sesi tidak boleh dipasang. */
+class LocalDataError extends Error {}
+
 export type RegisterInput = {
   email: string
   username: string
@@ -47,6 +55,7 @@ type SessionResponse = Response<AuthSessionDto>
 
 export type AuthBroadcast =
   | { type: 'session'; session: AuthSessionDto; issuedAt: number }
+  | { type: 'user'; user: UserDto }
   | { type: 'signed-out' }
 
 /**
@@ -65,6 +74,13 @@ const authChannel = BroadcastChannelCtor
 authChannel?.addEventListener(
   'message',
   (event: MessageEvent<AuthBroadcast>) => {
+    // Perubahan profil tidak memutar token, jadi tidak mengubah versi sesi.
+    if (event.data.type === 'user') {
+      authStore.getState().updateUser(event.data.user)
+
+      return
+    }
+
     remoteSessionVersion++
 
     if (event.data.type === 'session') {
@@ -75,11 +91,26 @@ authChannel?.addEventListener(
   },
 )
 
-function toFailure(error: unknown): {
-  ok: false
-  message: string
-  error: ApiError
-} {
+type ActionFailure = { ok: false; message: string; error: ApiError }
+
+/** Kegagalan yang tidak datang dari respons API (mis. penyimpanan lokal). */
+function localFailure(message: string): ActionFailure {
+  return {
+    ok: false,
+    message,
+    error: new ApiError({
+      type: 'local_error',
+      errors: [{ attr: null, detail: message, code: null }],
+      timestamp: new Date().toISOString(),
+    }),
+  }
+}
+
+function toFailure(error: unknown): ActionFailure {
+  if (error instanceof LocalDataError) {
+    return localFailure(LOCAL_DATA_ERROR_MESSAGE)
+  }
+
   if (!axios.isAxiosError(error)) throw error
 
   const apiError = ApiError.fromAxiosError(error)
@@ -102,11 +133,23 @@ function withAuthLock<T>(task: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Memasang sesi hasil login/daftar/refresh ke store di memori, lalu
- * membagikannya ke tab lain lewat BroadcastChannel (tidak dipersist).
- * Cache query dikosongkan otomatis bila pengguna berganti (`#/lib/query`).
+ * Mengikat data lokal ke pemilik sesi (`ensureOwner`: IndexedDB milik
+ * pengguna lain dikosongkan), memasang sesi hasil login/daftar/refresh ke
+ * store di memori, lalu membagikannya ke tab lain lewat BroadcastChannel
+ * (tidak dipersist). Pengikatan dilakukan lebih dulu: bila gagal, sesi tidak
+ * dipasang. Cache query dikosongkan otomatis bila pengguna berganti
+ * (`#/lib/query`).
  */
 export async function establishSession(session: AuthSessionDto): Promise<void> {
+  try {
+    await ensureOwner(session.user.id)
+    await cacheSessionUser(session.user)
+  } catch (cause) {
+    throw new LocalDataError('Gagal mengikat data lokal ke pemilik sesi', {
+      cause,
+    })
+  }
+
   const issuedAt = Date.now()
 
   authStore.getState().setSession(session, issuedAt)
@@ -199,8 +242,42 @@ export function refreshSession(): Promise<RefreshResult> {
 }
 
 /**
- * `POST /auth/logout` lalu kosongkan sesi lokal. Sesi lokal tetap dikosongkan
- * walau request gagal (offline); cookie akan kedaluwarsa sendiri.
+ * Menyimpan profil terbaru (hasil `PATCH`/`GET /me`) ke sesi aktif, cache
+ * offline, dan tab lain. Diabaikan bila bukan pengguna sesi atau tidak ada
+ * perubahan.
+ */
+export async function updateSessionUser(user: UserDto): Promise<void> {
+  const current = authStore.getState().user
+
+  if (
+    !current ||
+    current.id !== user.id ||
+    (Object.keys(user) as Array<keyof UserDto>).every(
+      (key) => current[key] === user[key],
+    )
+  ) {
+    return
+  }
+
+  authStore.getState().updateUser(user)
+  authChannel?.postMessage({ type: 'user', user } satisfies AuthBroadcast)
+
+  // Cache hanya untuk buka offline; ditulis ulang saat sesi dibuat berikutnya.
+  await cacheSessionUser(user).catch(() => undefined)
+}
+
+/**
+ * Mengosongkan IndexedDB pengguna sesi. Kegagalan tidak boleh menahan keluar:
+ * `ensureOwner` pada masuk berikutnya tetap mengosongkan data pengguna lain.
+ */
+async function clearLocalData(): Promise<void> {
+  await wipeLocalData().catch(() => undefined)
+}
+
+/**
+ * `POST /auth/logout`, kosongkan sesi di memori, lalu hapus data lokal
+ * (IndexedDB: cache, antrean, PIN; A-10). Sesi lokal tetap dikosongkan walau
+ * request gagal (offline); cookie akan kedaluwarsa sendiri.
  */
 export async function signOutAction(): Promise<void> {
   // Refresh yang sedang berjalan bisa memasang sesi lagi setelah logout.
@@ -214,4 +291,72 @@ export async function signOutAction(): Promise<void> {
     authStore.getState().clear('anonymous')
     authChannel?.postMessage({ type: 'signed-out' } satisfies AuthBroadcast)
   }
+
+  await clearLocalData()
+}
+
+/** Access token valid, atau satu kali refresh bila hampir/sudah kedaluwarsa. */
+async function ensureFreshSession(): Promise<RefreshResult> {
+  const { accessToken, expiresAt } = authStore.getState()
+
+  if (accessToken && expiresAt !== null && expiresAt - Date.now() > 30_000) {
+    return 'authenticated'
+  }
+
+  return refreshSession()
+}
+
+/**
+ * `DELETE /me` (D-20): konfirmasi sandi, server menghapus semua data pengguna
+ * dan cookie refresh. Memakai `authHttp` (bukan `api`) karena: (1) cookie
+ * hanya dihapus peramban bila request ber-`withCredentials`, dan (2) 401
+ * `reauthFailed` (sandi salah) tidak boleh dianggap token kedaluwarsa oleh
+ * interceptor lalu dikirim ulang (menggandakan percobaan sandi). Token
+ * kedaluwarsa ditangani di sini: refresh lalu coba sekali lagi.
+ * Sukses: sesi di memori dan data lokal dibersihkan.
+ */
+export async function deleteAccountAction(
+  password: string,
+): Promise<ActionResult<void>> {
+  const status = await ensureFreshSession()
+
+  if (status !== 'authenticated') {
+    return localFailure(
+      status === 'offline'
+        ? NETWORK_ERROR_MESSAGE
+        : getMessageByCode('refreshTokenInvalid'),
+    )
+  }
+
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await authHttp.delete('/me', {
+        data: { password },
+        headers: {
+          Authorization: `Bearer ${authStore.getState().accessToken}`,
+        },
+      })
+
+      break
+    } catch (error) {
+      const failure = toFailure(error)
+      const tokenRejected =
+        failure.error.status === 401 &&
+        !failure.error.hasErrorCode('reauthFailed')
+
+      if (
+        attempt > 0 ||
+        !tokenRejected ||
+        (await refreshSession()) !== 'authenticated'
+      ) {
+        return failure
+      }
+    }
+  }
+
+  authStore.getState().clear('anonymous')
+  authChannel?.postMessage({ type: 'signed-out' } satisfies AuthBroadcast)
+  await clearLocalData()
+
+  return { ok: true, data: undefined }
 }
