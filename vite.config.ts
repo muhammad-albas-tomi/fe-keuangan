@@ -9,7 +9,7 @@ import tailwindcss from '@tailwindcss/vite'
 import viteReact from '@vitejs/plugin-react'
 
 // ⚠ Sementara (tanpa Figma, T-4): samakan dengan meta theme-color di index.html.
-const THEME_COLOR = '#0f766e'
+const THEME_COLOR = '#1c4a18'
 
 const config = defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
@@ -44,7 +44,7 @@ const config = defineConfig(({ mode }) => {
           display: 'standalone',
           orientation: 'portrait',
           theme_color: THEME_COLOR,
-          background_color: '#ffffff',
+          background_color: '#f6f9ee',
           // ⚠ Ikon placeholder sementara sampai ada desain (T-4).
           icons: [
             {
