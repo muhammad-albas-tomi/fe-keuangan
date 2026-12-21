@@ -14,7 +14,7 @@ Lihat `.env.example`. Dev: `API_URL=http://localhost:3001/api/v1`. FE dan API wa
 
 ## 3. Autentikasi
 
-Sesi mengikuti D-18 (token di memori + cookie refresh HttpOnly). Masuk memakai email **atau** username (D-25). Tanpa Google Sign-In dan passkey (D-25). Kunci PIN (D-19) didokumentasikan bersama gerbang kunci.
+Sesi mengikuti D-18 (token di memori + cookie refresh HttpOnly). Masuk memakai email **atau** username (D-25). Tanpa Google Sign-In dan passkey (D-25). Tidak ada kunci aplikasi/PIN (D-26): keamanan perangkat mengandalkan kunci layar OS.
 
 ### 3.1 Penyimpanan token
 
@@ -32,12 +32,12 @@ Sesi mengikuti D-18 (token di memori + cookie refresh HttpOnly). Masuk memakai e
   - `{ ok: true, data: user }`
   - `{ ok: false, message, error: ApiError }`. `message` = pesan terlokalisasi semua error, digabung spasi (mis. `emailTaken` dan `usernameTaken` sekaligus menghasilkan dua pesan). Error per field diambil dari `error` (`getErrorsByField`, `hasErrorCode`). Tanpa respons → `NETWORK_ERROR_MESSAGE`. Error non-axios (bug) dilempar, tidak ditelan.
   - Throttle 429 `tooManyRequests` hanya berlaku untuk register/login.
-- `establishSession(session, { interactive })` mengikat data lokal ke pemilik sesi (`ensureOwner`, cache `session.user`), memasang `AuthSessionDto` ke store, dan menyiarkannya ke tab lain (§3.4). `interactive: true` hanya dipakai `registerAction`/`loginAction` (sandi baru diketik): hitungan salah PIN dikembalikan ke 0 (`resetFailures()`) dan gerbang kunci dibuka (§3.9). Refresh senyap lewat cookie **tidak** melakukan keduanya.
+- `establishSession(session)` mengikat data lokal ke pemilik sesi (`ensureOwner`, cache `session.user`, §3.8), memasang `AuthSessionDto` ke store, dan menyiarkannya ke tab lain (§3.4). Dipakai `registerAction`, `loginAction`, dan refresh.
 - `refreshSession()` → `POST /auth/refresh` tanpa body. Mengembalikan `'authenticated' | 'anonymous' | 'offline'`:
   - 200 → sesi dipasang.
   - 401 (`refreshTokenInvalid`, `refreshTokenReused`) atau 403 (`originNotAllowed`) → sesi dikosongkan, `anonymous`.
   - Tanpa respons atau 5xx → `markOffline()` (token dibuang, `user` dipertahankan), `offline`.
-- `signOutAction({ keepLocalData? })` menunggu refresh yang sedang berjalan (agar sesi tidak terpasang lagi), memanggil `POST /auth/logout` di bawah lock yang sama, lalu **selalu** mengosongkan sesi lokal (cache query ikut kosong) walau request gagal, dan menyiarkan `signed-out` ke tab lain. Default: data lokal ikut dihapus (`wipeLocalData` → `clearAllUserData`, semua store termasuk kv: PIN, pemilik, cache profil, A-10). Kegagalan penghapusan lokal ditelan, karena `ensureOwner` pada masuk berikutnya tetap membersihkan data pengguna lain. `keepLocalData: true` mempertahankan IndexedDB (data, pemilik, cache profil, PIN); hanya dipakai layar kunci setelah PIN salah 5× (K-6).
+- `signOutAction()` menunggu refresh yang sedang berjalan (agar sesi tidak terpasang lagi), memanggil `POST /auth/logout` di bawah lock yang sama, lalu **selalu** mengosongkan sesi lokal (cache query ikut kosong) walau request gagal, dan menyiarkan `signed-out` ke tab lain. Data lokal ikut dihapus (`wipeLocalData` → `clearAllUserData`, semua store termasuk kv: pemilik dan cache profil, A-10). Kegagalan penghapusan lokal ditelan, karena `ensureOwner` pada masuk berikutnya tetap membersihkan data pengguna lain.
   - Antrean belum tersinkron ikut hilang; Profil memperingatkan jumlahnya (`countPending`) sebelum keluar.
   - Keluar dari UI **butuh internet** (tombol nonaktif saat offline) agar cookie refresh benar-benar dicabut. Bila request logout gagal (server tak terjangkau), cookie baru kedaluwarsa sendiri dan membuka aplikasi online berikutnya memulihkan sesi.
 - `deleteAccountAction(password)` → `DELETE /me` (D-20):
@@ -76,84 +76,34 @@ Kontrak BE: dua `POST /auth/refresh` serentak dengan cookie yang sama dianggap *
   - `authenticated` → lanjut.
   - `unknown` atau `offline` → `await refreshSession()`. Ini juga pemulihan sesi saat aplikasi dibuka (D-18).
   - `anonymous` (sudah keluar atau refresh ditolak) → langsung ke `/sign-in` tanpa refresh.
-  - Hasil `anonymous` → `redirect('/sign-in', { redirect: location.href })`. Hasil `offline` → buka offline bila profil cache dan PIN ada (§3.9), selain itu `redirect('/sign-in', { offline: 1 })`.
-  - Setelah sesi ada (online atau buka offline), `syncPinStatus()` membaca PIN dari IndexedDB di **setiap** navigasi. Belum ada PIN → hanya `/security` dan `/profile` (memuat tombol Keluar) yang terbuka, tujuan lain dialihkan ke `/security` (K-5). Komponen rute: `LockGate` membungkus `AppShell` (§3.9).
+  - Hasil `anonymous` → `redirect('/sign-in', { redirect: location.href })`. Hasil `offline` → buka offline bila profil cache ada (§3.9), selain itu `redirect('/sign-in', { offline: 1 })`.
 - `(auth)/route.tsx` `beforeLoad`: status `unknown` → refresh dulu. Jika `authenticated`, diarahkan ke `/`, jadi pengguna dengan cookie refresh valid tidak perlu masuk lagi.
-- `/sign-in` `validateSearch`: `redirect` hanya diterima bila path internal (`/…`, bukan `//…` atau `/\…`) untuk mencegah open redirect. `offline=1` menampilkan `NETWORK_ERROR_MESSAGE`; `pinLocked=1` menampilkan pesan PIN salah 5× (§3.9). Form masuk memakai satu field "Email atau username" (`identifier`); layarnya dijelaskan di §7.4.
+- `/sign-in` `validateSearch`: `redirect` hanya diterima bila path internal (`/…`, bukan `//…` atau `/\…`) untuk mencegah open redirect. `offline=1` menampilkan `NETWORK_ERROR_MESSAGE`. Form masuk memakai satu field "Email atau username" (`identifier`); layarnya dijelaskan di §7.4.
 
 ### 3.7 Batasan yang diketahui
 
 - Setelah keluar, tab lain tanpa `BroadcastChannel` masih memegang access token di memori sampai kedaluwarsa (≤ 15 menit) atau sampai 401 berikutnya. Access token JWT tidak dicabut di server.
 - `/sign-in` setelah `navigation.toSignIn` dimuat ulang, jadi status kembali `unknown` dan guard `(auth)` memanggil refresh sekali lagi (ditolak lagi, lalu form tampil).
 
-### 3.8 Kunci perangkat: PIN (D-19, `src/lib/lock/pin.ts`)
+### 3.8 Pengikatan data lokal ke pemilik sesi (`src/lib/db/owner.ts`)
 
-PIN 6 digit mengunci aplikasi di satu perangkat. Seluruhnya lokal: tidak ada endpoint, tidak dikirim ke server, dan berfungsi offline. Gerbang kunci (idle 60 detik, background, layar kunci) ada di §3.9 dan memakai modul ini; bagian ini hanya penyimpanan, verifikasi, `PinPad`, dan halaman pengaturan.
-
-- **Penyimpanan:** `kv['lock.pin'] = { hash, salt, iterations, failedAttempts }` (IndexedDB, §4.6).
-  - `hash`: PBKDF2-SHA256 lewat WebCrypto (`crypto.subtle.deriveBits`), **210.000 iterasi**, keluaran 256-bit. `salt`: 16 byte acak (`crypto.getRandomValues`), baru setiap `setPin`. Keduanya base64. PIN tidak pernah disimpan atau dicatat.
-  - `iterations` disimpan per rekaman dan dibaca ulang saat verifikasi, jadi kenaikan iterasi di masa depan tidak merusak PIN yang sudah ada.
-  - Rekaman yang bentuknya salah (hilang field, tipe keliru) dianggap **belum ada PIN**.
-- **Fungsi:**
-  - `setPin(pin)` menolak selain 6 digit ASCII (`isValidPin`), lalu menimpa rekaman dengan `failedAttempts: 0` dan memberi tahu gerbang kunci bahwa PIN sudah ada (`lockStore.setPinConfigured(true)`).
-  - `verifyPin(pin)` → `{ ok: true }` atau `{ ok: false, reason }` dengan `reason`:
-    - `wrong` (membawa `failedAttempts` dan `remainingAttempts`),
-    - `locked` (sudah `MAX_PIN_ATTEMPTS` = 5 salah, PIN benar pun ditolak tanpa derivasi),
-    - `missing` (belum ada PIN).
-  - `resetFailures()` mengembalikan hitungan ke 0. **Pemanggil wajib memakainya setelah masuk ulang online** sebagai tindak lanjut `locked`, kalau tidak PIN tetap terkunci. Verifikasi benar juga mereset hitungan, jadi yang dihitung adalah salah berturut-turut.
-  - `getPinStatus()` → `{ configured, failedAttempts, locked }`. `isPinSupported()` false di konteks tidak aman (tanpa HTTPS, `crypto.subtle` tidak ada).
-- **Perbandingan waktu-konstan:** hash dibandingkan dengan XOR seluruh byte lalu diperiksa sekali di akhir, bukan `===` pada string atau berhenti di byte pertama yang beda.
-- **Penghitung salah:** `failedAttempts` diubah lewat satu transaksi IndexedDB `readwrite` pada `kv` (baca, naikkan, tulis). Transaksi tulis pada store yang sama berjalan satu per satu, jadi percobaan serentak (satu tab atau lintas tab) tidak kehilangan hitungan dan tidak bergantung pada Web Locks.
-  - `verifyPin` menaikkan dan menyimpan hitungan **sebelum** derivasi, sehingga menutup tab di tengah pemeriksaan tidak menghindari hitungan. Percobaan serentak yang melewati batas 5 langsung `locked` tanpa derivasi.
-  - Verifikasi benar mereset hitungan hanya bila hash dan salt yang tersimpan masih yang diperiksa (PIN tidak diganti selama derivasi).
-  - Web Lock `batas-harian:pin`, bila tersedia, hanya menyerialkan derivasi PBKDF2 yang mahal; bukan penjamin hitungan.
-- **Batas ancaman:** hash dan salt ada di IndexedDB yang bisa dibaca penyerang dengan akses ke profil peramban. 210.000 iterasi hanya memperlambat tebakan offline (ruang PIN 6 digit = 10⁶). Batas 5× hanya ditegakkan oleh kode FE dan hitungan di IndexedDB yang sama: penyerang yang bisa menulis IndexedDB (atau menjalankan JS di origin) bisa mereset hitungan atau menebak langsung terhadap hash tanpa batas. Atomisitas hanya melindungi dari percobaan serentak lewat UI/kode aplikasi. PIN adalah penghalang untuk orang yang memegang perangkat yang sedang terbuka, bukan enkripsi data (D-21 masih usulan).
-- **`PinPad`** (`src/components/lock`, `import { PinPad } from '#/components/lock'`), dipakai ulang oleh layar kunci:
-  - Props: `label` (judul langkah, juga nama grup aksesibel), `onComplete(pin)`, `error?`, `disabled?`.
-  - Pad mengelola digitnya sendiri; `onComplete` dipanggil sekali di digit ke-6. Selama `disabled` titik tetap penuh. Begitu `disabled` kembali `false` **atau** `error` terisi, pad mengosongkan diri untuk percobaan berikutnya. Pemanggil mengosongkan `error` saat mulai memeriksa dan mengisinya bila gagal. `error` tampil hanya saat pad kosong dan hilang begitu digit baru diketik. Mengunci selamanya = `disabled` + `error`.
-  - Keyboard fisik: `0-9` (termasuk numpad) dan Backspace didengar di `document`, kecuali ada Ctrl/Meta/Alt atau fokus di kolom isian. Hanya satu `PinPad` boleh terpasang pada satu waktu; gerbang kunci menjamin ini dengan tidak merender isi aplikasi sama sekali saat layar kunci tampil (§3.9).
-  - Grid 3×4 tombol datar (`h-16`, di atas target sentuh 44 px), indikator 6 titik (`role="img"`, "n dari 6 digit terisi"), error `role="alert"`, `aria-busy` saat `disabled`.
-- **Halaman Keamanan** (`/security`, `src/routes/(authenticated)/security`):
-  - Belum ada PIN: langsung alur buat PIN dua langkah (PIN, ulangi). Tidak sama → kembali ke langkah 1 tanpa menyimpan.
-  - Sudah ada PIN: baris "Ubah PIN" membuka alur tiga langkah (PIN lama, PIN baru, ulangi). PIN lama diperiksa lewat `verifyPin`, jadi salah di sini ikut dihitung ke batas 5×. Mencapai batas mengunci pad dan menonaktifkan "Ubah PIN" dengan pesan; tidak ada keluar otomatis di halaman ini, itu tugas layar kunci (§3.9).
-  - Tanpa WebCrypto (`isPinSupported()` false) halaman hanya menampilkan pesan agar membuka lewat HTTPS.
-  - Halaman ini dibuka dari Profil (tautan `<Link to="/security">`), bukan dari navigasi bawah.
-- **Tes:** `crypto.subtle` dan `TextEncoder` tidak ada di jsdom; setiap file tes yang memakai PIN memasang `webcrypto` dan `TextEncoder` dari Node ke `globalThis` di dalam file itu sendiri. Hash diuji terhadap `pbkdf2Sync` Node sebagai implementasi pembanding independen.
-
-### 3.9 Gerbang kunci aplikasi (D-19, D-18, S1-FE-12)
-
-Gerbang hanya pembatas **UI**. Sesi di memori (access token) tetap hidup saat terkunci, dan tidak ada yang dienkripsi (D-21 masih usulan). Seluruhnya lokal dan berfungsi offline.
-
-- **Store** (`src/lib/lock/store.ts`, zustand tanpa persist): `{ locked, pinConfigured }`. `locked` awalnya `true`, jadi setiap dokumen baru (cold start, reload) terkunci. `pinConfigured` `null` = belum dibaca. Layar kunci menutup bila `locked && pinConfigured !== false`.
-  - Menjadi `locked: false` hanya karena: PIN benar di layar kunci, masuk/daftar dengan sandi (`establishSession({ interactive })`), atau perangkat belum punya PIN (tidak ada yang dikunci, `syncPinStatus`).
-  - Hanya `lockIfPinSet()` yang mengunci. Navigasi biasa tidak pernah mengunci ulang.
-- **`LockGate`** (`src/components/lock/lock-gate.tsx`) membungkus `AppShell` di `(authenticated)/route.tsx`. Saat tertutup ia **hanya** merender `LockScreen`; isi aplikasi dilepas dari DOM (data sensitif tidak terlihat atau terbaca, dialog/sheet ikut tertutup, dan hanya satu `PinPad` yang mendengarkan keyboard). Guard rute menunggu pembacaan PIN sebelum komponen dirender, jadi cold start tidak pernah memperlihatkan isi sebelum kunci.
-- **Pemicu kunci** (`src/lib/lock/triggers.ts`; aktif hanya bila PIN ada):
-  - `useIdleLock(IDLE_LOCK_MS = 60_000)`: tidak ada `pointerdown`/`pointermove`/`keydown`/`scroll` (capture, termasuk elemen yang bisa di-scroll)/`touchstart`/`wheel` selama 60 detik. Pendengar hanya mencatat waktu terakhir; satu pewaktu memeriksa selisihnya. Tidak berjalan saat sudah terkunci.
-  - `useBackgroundLock()`: `visibilitychange` ke `hidden` mengunci seketika (cuplikan app switcher tidak memperlihatkan isi). `visible` mengunci lagi (idempoten) untuk halaman yang dibekukan sebelum pendengar `hidden` berjalan. Ambang: 0 detik (D-19: kembali dari background = kunci).
-  - `lockIfPinSet()` mengunci sinkron bila PIN sudah diketahui ada; kalau belum, membaca PIN dulu. PIN tidak terbaca → gagal tertutup (terkunci).
-- **Layar kunci** (`LockScreen`): `fixed inset-0`, latar `bg-brand` opak dengan kolom krem (seperti `AppShell`), judul kecil, `PinPad`, pesan `PIN salah. Sisa N percobaan.`, tombol "Keluar" sekunder (`outline`).
-  - PIN benar → `lockStore.unlock()`; `verifyPin` mereset hitungan salah.
-  - **Salah 5× (K-6 = a)** atau PIN sudah `locked` (mis. dibuka ulang sebelum keluar selesai): `signOutAction({ keepLocalData: true })` lalu muat ulang ke `/sign-in?pinLocked=1` dengan pesan. IndexedDB dan PIN **dipertahankan**. Menunggu logout maksimal 8 detik (`FORCED_SIGN_OUT_TIMEOUT_MS`) agar jaringan menggantung tidak mengurung pengguna; sesi lokal sudah kosong.
-  - **`resetFailures()`** dipanggil `establishSession({ interactive: true })` setelah `ensureOwner`: hitungan salah kembali 0 hanya setelah masuk ulang dengan **sandi**. Refresh lewat cookie tidak mereset (kalau tidak, batas 5× bisa dilewati). Bila pemilik berganti, PIN lama sudah terhapus oleh `ensureOwner`.
-  - "Keluar" manual = keluar biasa (konfirmasi, data lokal dihapus, butuh internet). Dinonaktifkan saat offline.
-- **PIN wajib (K-5 = a):** lihat §3.6. Sebelum PIN ada hanya `/security` dan `/profile` yang terbuka.
-- **Buka offline (D-18):** `refreshSession()` → `offline` (tanpa respons atau 5xx) **dan** `getCachedSessionUser()` ada **dan** PIN ada (`openOffline`, `src/lib/auth/offline.ts`) → profil dipasang ke store (`restoreOfflineUser`, status tetap `offline`, tanpa access token), dan aplikasi terbuka **terkunci** (cold start). Setelah PIN benar app berjalan baca-saja dari IndexedDB. Syarat lain (tanpa profil cache, tanpa PIN, atau penyimpanan tak terbaca) → `/sign-in?offline=1`.
-  - Sinkron (`createSyncRunner`) menunggu `status === 'authenticated'`, jadi ditahan selama `offline`.
-  - `useSessionRecovery()` (`src/lib/lock/recovery.ts`): selama `offline`, event `online` memicu `refreshSession()`. `authenticated` → lanjut normal; `anonymous` → `/sign-in?redirect=`; masih gagal → tetap baca-saja. Berjalan juga saat layar kunci tampil. Guard rute juga mencoba refresh lagi pada setiap navigasi selama `offline`.
-- **Batas ancaman:** gerbang adalah penghalang UI untuk orang yang memegang perangkat terbuka. Data di IndexedDB dan access token di memori tidak dienkripsi; pengguna yang bisa menjalankan JS di origin atau membuka DevTools melewati gerbang (§3.8 menjelaskan batas PIN). Data yang belum tersimpan di dalam halaman (isian form) hilang saat terkunci karena halaman dilepas.
-- **Tes:** `test/routes/lock-gate.test.tsx` (rute nyata, IndexedDB palsu, PBKDF2 sungguhan; jam palsu untuk idle 60 detik), `test/lib/lock/{triggers,gate,recovery}.test.tsx`, `test/components/lock/lock-screen.test.tsx`, `test/lib/auth/lock-session.test.ts`. Di bawah jam palsu PBKDF2 (thread pool Node) tidak ikut maju, jadi tes idle membuka gerbang lewat store.
-
-### 3.10 Pengikatan data lokal ke pemilik sesi (`src/lib/db/owner.ts`)
-
-- **Masalah:** IndexedDB (cache akun/kategori, antrean sinkron, PIN, cache profil) tidak ikut hilang saat sesi berakhir. Pengguna lain yang masuk di perangkat yang sama tidak boleh melihatnya.
+- **Masalah:** IndexedDB (cache akun/kategori, antrean sinkron, cache profil) tidak ikut hilang saat sesi berakhir. Pengguna lain yang masuk di perangkat yang sama tidak boleh melihatnya.
 - **Mekanisme:** `kv['session.owner']` berisi id pemilik seluruh isi DB. `establishSession` (login, daftar, refresh) memanggil `ensureOwner(user.id)` **sebelum** sesi dipasang ke store:
-  - pemilik sama → tidak ada yang berubah (data, antrean, dan PIN dipertahankan);
+  - pemilik sama → tidak ada yang berubah (data dan antrean dipertahankan);
   - pemilik berbeda **atau belum tercatat** → semua store dikosongkan dan pemilik baru ditulis, dalam **satu transaksi** (tanpa jendela data setengah terhapus, aman antar-tab).
 - Setelah itu `cacheSessionUser(user)` menyimpan `UserDto` di `kv['session.user']` untuk buka offline (§3.9). Penulisan hanya bila `user.id` = pemilik tercatat; `getCachedSessionUser()` mengembalikan `undefined` bila id cache tidak sama dengan pemilik.
 - **Gagal tertutup:** bila pengikatan gagal (IndexedDB error), `establishSession` melempar dan sesi tidak dipasang. `loginAction`/`registerAction` melaporkan `LOCAL_DATA_ERROR_MESSAGE`. Tanpa IndexedDB sama sekali (`indexedDB` tidak ada) tidak ada data lokal yang perlu diikat, jadi dilewati.
 - **Serialisasi lintas tab:** `loginAction`/`registerAction` menjalankan `POST` + `establishSession` di bawah Web Lock yang sama dengan refresh dan logout (`AUTH_LOCK_NAME`; tanpa Web Locks tetap berjalan tanpa serialisasi). Tidak ada lock bersarang: `establishSession` tidak me-refresh, dan `performRefresh` memanggilnya dari dalam lock miliknya sendiri. Dua tab yang masuk sebagai pengguna berbeda hampir bersamaan jadi bergiliran: pemegang lock **terakhir** menjadi pemilik DB (data pengguna sebelumnya dikosongkan) dan sesinya disiarkan lewat BroadcastChannel, jadi tab yang kalah ikut memakai sesi pemilik tercatat.
 - Cache query (TanStack) dikosongkan otomatis oleh `#/lib/query` saat id pengguna di store berubah atau menjadi kosong (§3.5).
+
+### 3.9 Buka offline dan pemulihan sesi (D-18)
+
+Tidak ada gerbang kunci di aplikasi (D-26); data lokal dan access token di memori tidak dienkripsi dan perlindungan perangkat bergantung pada kunci layar OS.
+
+- **Buka offline:** `refreshSession()` → `offline` (tanpa respons atau 5xx) **dan** `getCachedSessionUser()` ada (`openOffline`, `src/lib/auth/offline.ts`) → profil dipasang ke store (`restoreOfflineUser`, status tetap `offline`, tanpa access token) dan aplikasi terbuka **baca-saja** dari IndexedDB; mutasi dinonaktifkan di layar (A-11). Tanpa profil cache (atau penyimpanan tak terbaca) → `/sign-in?offline=1`.
+- Sinkron (`createSyncRunner`) menunggu `status === 'authenticated'`, jadi ditahan selama `offline`.
+- `useSessionRecovery()` (`src/lib/auth/recovery.ts`, dipasang di layout `(authenticated)`): selama `offline`, event `online` memicu `refreshSession()`. `authenticated` → lanjut normal; `anonymous` → `/sign-in?redirect=`; masih gagal → tetap baca-saja. Guard rute juga mencoba refresh lagi pada setiap navigasi selama `offline`.
+- **Tes:** `test/routes/routes.test.tsx` (guard, buka offline), `test/lib/auth/offline.test.ts`, `test/lib/auth/recovery.test.tsx`.
 
 ## 4. PWA & offline
 
@@ -208,13 +158,13 @@ Gerbang hanya pembatas **UI**. Sesi di memori (access token) tetap hidup saat te
   - `accounts` (keyPath `id`, isi `AccountDto`)
   - `categories` (keyPath `id`, index `kind`, isi `CategoryDto`)
   - `outbox` (keyPath `clientId`, index `status` dan `createdAt`)
-  - `kv` (key di luar nilai, nilai bebas, mis. `session.user`, `lock.pin`)
+  - `kv` (key di luar nilai, nilai bebas, mis. `session.owner`, `session.user`)
   - Perubahan skema: naikkan `DB_VERSION` dan tambahkan blok `if (oldVersion < N)` di `upgradeSchema`. Jangan mengubah blok lama.
 - **Koneksi** (`database.ts`): `getDb()` membuka satu koneksi per tab secara lazy. Saat tab lain menaikkan versi (`blocking`), koneksi dilepas. Saat koneksi ditutup paksa oleh browser (`terminated`), koneksi dibuka ulang di pemakaian berikutnya. Kegagalan buka tidak di-cache. `closeDb()` menutup koneksi.
 - **API store** (`stores.ts`):
   - `getAll/put/remove/replaceAll(store, …)` untuk `accounts` dan `categories`. `replaceAll` mengganti seluruh isi dalam satu transaksi (cache hasil GET).
   - `kvGet<T>/kvSet/kvDelete`. Nilai tidak divalidasi; pemanggil menjamin tipenya.
-  - `clearAllUserData()` mengosongkan **semua** store, termasuk outbox dan kv (PIN, cache sesi), dalam satu transaksi. Dipakai saat keluar dan hapus akun.
+  - `clearAllUserData()` mengosongkan **semua** store, termasuk outbox dan kv (pemilik, cache sesi), dalam satu transaksi. Dipakai saat keluar dan hapus akun.
 
 ### 4.7 Antrean sinkron (D-17, `src/lib/db/outbox.ts`)
 
@@ -263,8 +213,8 @@ Gerbang hanya pembatas **UI**. Sesi di memori (access token) tetap hidup saat te
 ## 7. Kerangka layar
 
 - Rute grup `(authenticated)` dirender di dalam `AppShell` (`src/components/layout/app-shell.tsx`): satu kolom `max-w-md` di tengah, mobile-first, dengan padding `env(safe-area-inset-*)` untuk poni dan home indicator. Efektif penuh di perangkat setelah `index.html` memakai `viewport-fit=cover`.
-- Navigasi bawah (`BottomNav`) dibentuk dari `NAV_ITEMS` (`src/components/layout/nav-items.ts`): Beranda, Akun, Kategori, Profil. Komponen **disembunyikan bila item < 2**. Item fitur ditambahkan di `NAV_ITEMS`, bukan di komponen. Item `/` aktif hanya pada path persis. Keamanan (`/security`) tidak punya tab; dibuka dari Profil.
-- Daftar rute: `(auth)` = `/sign-in`, `/sign-up` (publik); `(authenticated)` = `/`, `/accounts`, `/categories`, `/profile`, `/security`. Guard dan gerbang kunci: §3.6 dan §3.9.
+- Navigasi bawah (`BottomNav`) dibentuk dari `NAV_ITEMS` (`src/components/layout/nav-items.ts`): Beranda, Akun, Kategori, Profil. Komponen **disembunyikan bila item < 2**. Item fitur ditambahkan di `NAV_ITEMS`, bukan di komponen. Item `/` aktif hanya pada path persis.
+- Daftar rute: `(auth)` = `/sign-in`, `/sign-up` (publik); `(authenticated)` = `/`, `/accounts`, `/categories`, `/profile`. Guard: §3.6; buka offline: §3.9.
 - **`src/routeTree.gen.ts` di-commit.** Dev server dan `pnpm generate-routes` (`tsr generate`) menulisnya; setiap menambah, memindah, atau menamai ulang rute, jalankan perintah itu dan commit hasilnya, kalau tidak tipe `<Link to>` tidak mengenal rute baru. Komponen lokal rute berada di `-components/` (diabaikan generator).
 
 ### 7.1 Komponen UI dasar (`src/components/ui`)
@@ -318,7 +268,7 @@ Gerbang hanya pembatas **UI**. Sesi di memori (access token) tetap hidup saat te
 ### 7.4 Layar masuk dan daftar (`src/routes/(auth)`)
 
 - `/sign-in` dan `/sign-up` berada di bawah guard `(auth)/route.tsx` (§3.6). Keduanya memakai `AuthLayout` (`-components/auth-layout.tsx`): kolom `max-w-md` selaras `AppShell`, judul app berupa teks, form langsung terlihat, tombol utama lebar penuh, tautan peralihan masuk ↔ daftar di bawah. Tanpa tombol Google (D-25).
-- Search param (`validateSearch`): `redirect` (path internal saja, `parseRedirect` di `-components/redirect.ts`; tautan peralihan ikut membawanya; setelah sukses `navigate({ href: redirect ?? '/' })`), `offline=1` (pesan `NETWORK_ERROR_MESSAGE`, `role="status"`), `pinLocked=1` (§3.9), dan `deleted=1` (diisi Profil setelah akun dihapus → pesan "Akunmu sudah dihapus…"; menggantikan pesan offline bila keduanya ada).
+- Search param (`validateSearch`): `redirect` (path internal saja, `parseRedirect` di `-components/redirect.ts`; tautan peralihan ikut membawanya; setelah sukses `navigate({ href: redirect ?? '/' })`), `offline=1` (pesan `NETWORK_ERROR_MESSAGE`, `role="status"`), dan `deleted=1` (diisi Profil setelah akun dihapus → pesan "Akunmu sudah dihapus…"; menggantikan pesan offline bila keduanya ada).
 - **Masuk:** satu field "Email atau username" (di-trim) + "Kata sandi" → `loginAction`. Tombol nonaktif sampai kedua field terisi. Kegagalan (`invalidCredentials`, `tooManyRequests`, jaringan) tampil sebagai satu pesan form (`role="alert"`) dari `result.message`.
 - **Daftar:** email, username, nama, kata sandi → `registerAction`.
   - Username otomatis huruf kecil saat mengetik; petunjuk pola 3–30 `[a-z0-9_.]` di bawah field.
@@ -370,7 +320,7 @@ Gerbang hanya pembatas **UI**. Sesi di memori (access token) tetap hidup saat te
 
 ### 7.8 Halaman Profil (`/profile`, `src/routes/(authenticated)/profile`, `src/lib/profile`)
 
-- Satu kolom: **Akun** (nama, username, email read-only), **Preferensi** (zona waktu, tanggal mulai periode), **Keamanan** (tautan ke `/security`), **Sesi** (Keluar), **Zona berbahaya** (Hapus akun). Aksinya: `signOutAction` dan `deleteAccountAction` (§3.2).
+- Satu kolom: **Akun** (nama, username, email read-only), **Preferensi** (zona waktu, tanggal mulai periode), **Sesi** (Keluar), **Zona berbahaya** (Hapus akun). Aksinya: `signOutAction` dan `deleteAccountAction` (§3.2).
 - Formulir mengirim `PATCH /me` hanya dengan field yang berubah (`diffProfile`), dinormalisasi seperti BE (trim nama; username trim + huruf kecil). Error server dipetakan per field lewat `attr` (`usernameTaken` selalu ke field username), sisanya pesan umum (`mapProfileError`).
 - Zona waktu: Asia/Jakarta, Asia/Makassar, Asia/Jayapura di atas, lalu `Intl.supportedValuesOf('timeZone')` (tanpa dukungan Intl hanya tiga zona Indonesia). Tanggal mulai periode 1–31 dengan keterangan clamp D-06 dan catatan "berlaku untuk periode berikutnya" (A-6; logika efeknya di S2/S3).
 - Halaman menampilkan profil dari store sesi dan menyegarkannya dari `GET /me` saat dibuka (online dan masih ada pengguna di store). Isian yang belum disentuh ikut diperbarui; isian yang sedang diedit tidak ditimpa. Offline: baca-saja; simpan, keluar, dan hapus akun dinonaktifkan.
@@ -381,5 +331,5 @@ Gerbang hanya pembatas **UI**. Sesi di memori (access token) tetap hidup saat te
 Dilakukan sebelum merge Sprint 1 (S1-FE-13). Jangan memakai server dev yang sedang dipakai pengembang lain.
 
 - **Instance API kedua dengan DB sendiri:** di repo BE, `DATABASE_NAME=<db> pnpm migration:run`, lalu `PORT=3201 CORS_ORIGINS=http://localhost:3113 DATABASE_NAME=<db> node dist/main` (jalankan `pnpm build` bila `dist` tertinggal). FE: `API_URL=http://localhost:3201/api/v1 pnpm exec vite dev --port 3113`. Origin FE harus sama persis dengan `CORS_ORIGINS` (cookie refresh memakai credentials). Hati-hati mematikan proses: jangan `pkill -f dist/main`, itu juga mengenai `nest start --watch` milik orang lain; matikan lewat PID.
-- **Alur yang dijalankan:** daftar (dengan username) → buat PIN (dua langkah) → tambah akun → kategori bawaan 11 (6 fleksibel, 5 tetap) → diam 60 detik → layar kunci → PIN salah lalu benar → muat ulang (cold start, terkunci lagi) → keluar → masuk dengan **username** → PIN dibuat ulang (data lokal dan PIN terhapus saat keluar; akun dan kategori kembali dari server) → hapus akun (sandi salah ditolak, sandi benar → `/sign-in?deleted=1`) → IndexedDB `batas-harian` kosong di semua store (`accounts`, `categories`, `kv`, `outbox`) dan tidak ada cookie yang terbaca JS.
+- **Alur yang dijalankan:** daftar (dengan username) → tambah akun → kategori bawaan 11 (6 fleksibel, 5 tetap) → keluar → masuk dengan **username** (akun dan kategori kembali dari server) → hapus akun (sandi salah ditolak, sandi benar → `/sign-in?deleted=1`) → IndexedDB `batas-harian` kosong di semua store (`accounts`, `categories`, `kv`, `outbox`) dan tidak ada cookie yang terbaca JS.
 - **Pemeriksaan PWA** (`pnpm build && pnpm preview`): manifest tersaji di `/manifest.webmanifest`, `sw.js` terdaftar dan mengontrol halaman, app shell di-precache, tidak ada `runtimeCaching` untuk `/api` (§4.1).

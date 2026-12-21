@@ -60,7 +60,7 @@ const account: AccountDto = {
 async function seedFor(userId: string) {
   await establishSession(makeSession('t', { id: userId }))
   await put('accounts', account)
-  await kvSet('lock.pin', { hash: 'x' })
+  await kvSet('cache.sample', { hash: 'x' })
 }
 
 beforeEach(() => {
@@ -83,7 +83,7 @@ describe('pengikatan data lokal ke pemilik sesi', () => {
     await establishSession(makeSession('b', { id: 'user-b' }))
 
     expect(await getAll('accounts')).toEqual([])
-    expect(await kvGet('lock.pin')).toBeUndefined()
+    expect(await kvGet('cache.sample')).toBeUndefined()
     expect(await kvGet<string>(OWNER_KEY)).toBe('user-b')
     expect(authStore.getState().user?.id).toBe('user-b')
   })
@@ -95,7 +95,7 @@ describe('pengikatan data lokal ke pemilik sesi', () => {
     await establishSession(makeSession('a2', { id: 'user-a' }))
 
     expect(await getAll('accounts')).toEqual([account])
-    expect(await kvGet('lock.pin')).toEqual({ hash: 'x' })
+    expect(await kvGet('cache.sample')).toEqual({ hash: 'x' })
   })
 
   it('profil disimpan di cache untuk buka offline', async () => {
@@ -137,7 +137,7 @@ describe('signOutAction menghapus data lokal', () => {
     await signOutAction()
 
     expect(await getAll('accounts')).toEqual([])
-    expect(await kvGet('lock.pin')).toBeUndefined()
+    expect(await kvGet('cache.sample')).toBeUndefined()
     expect(await kvGet(OWNER_KEY)).toBeUndefined()
     expect(getQueryClient().getQueryCache().getAll()).toHaveLength(0)
     expect(authStore.getState()).toMatchObject({
@@ -187,7 +187,7 @@ describe('deleteAccountAction', () => {
     expect(authStore.getState().status).toBe('anonymous')
     expect(authStore.getState().user).toBeNull()
     expect(await getAll('accounts')).toEqual([])
-    expect(await kvGet('lock.pin')).toBeUndefined()
+    expect(await kvGet('cache.sample')).toBeUndefined()
   })
 
   it('sandi salah (401 reauthFailed): satu request, tanpa refresh, data utuh', async () => {

@@ -2,7 +2,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router'
 import {
   act,
-  cleanup,
   fireEvent,
   render,
   screen,
@@ -16,23 +15,15 @@ import { AuthProvider } from '#/lib/auth/context'
 import type { RefreshResult } from '#/lib/auth'
 import { authStore, defaultInitState } from '#/lib/auth/store'
 import type { SessionStatus } from '#/lib/auth/store'
-import { getPinStatus } from '#/lib/lock/pin'
-import { defaultLockState, lockStore } from '#/lib/lock/store'
 import { getRouter } from '#/router'
 
 import { makeAccount } from '../lib/accounts/fixtures'
 import { makeSession, makeUser } from '../lib/auth/fixtures'
 import { makeCategory } from '../lib/categories/fixtures'
 
-// Gerbang kunci diuji di test/routes/lock-gate.test.tsx dengan IndexedDB
-// sungguhan; di sini PIN dianggap sudah ada dan layar sudah terbuka.
-jest.mock('#/lib/lock/pin', () => ({
-  ...jest.requireActual<object>('#/lib/lock/pin'),
-  getPinStatus: jest.fn(),
-}))
-
 const mockLoginAction = jest.fn()
 const mockRefreshSession = jest.fn<Promise<RefreshResult>, []>()
+const mockOpenOffline = jest.fn<Promise<boolean>, []>()
 
 jest.mock('#/lib/auth', () => ({
   ...jest.requireActual<object>('#/lib/auth'),
@@ -52,6 +43,9 @@ jest.mock('#/lib/categories/queries', () => ({
 jest.mock('#/lib/profile/api', () => ({
   ...jest.requireActual<object>('#/lib/profile/api'),
   fetchProfile: () => Promise.resolve(makeUser()),
+}))
+jest.mock('#/lib/auth/offline', () => ({
+  openOffline: () => mockOpenOffline(),
 }))
 jest.mock('@sentry/react', () => ({ captureException: jest.fn() }))
 jest.mock('@tanstack/react-router-devtools', () => ({
@@ -137,10 +131,8 @@ async function submitLogin(identifier: string, password: string) {
 describe('routes', () => {
   beforeEach(() => {
     authStore.setState(defaultInitState)
-    lockStore.setState({ ...defaultLockState, locked: false })
-    jest
-      .mocked(getPinStatus)
-      .mockResolvedValue({ configured: true, failedAttempts: 0, locked: false })
+    mockOpenOffline.mockReset()
+    mockOpenOffline.mockResolvedValue(false)
     mockLoginAction.mockReset()
     mockRefreshSession.mockReset()
     accountsLoaded([])
@@ -181,7 +173,25 @@ describe('routes', () => {
       })
     })
 
-    it('refresh gagal karena jaringan → /sign-in?offline=1 dengan pesan', async () => {
+    it('refresh gagal karena jaringan + profil cache → Beranda baca-saja tanpa token', async () => {
+      refreshResolves('offline')
+      mockOpenOffline.mockImplementation(async () => {
+        authStore.getState().restoreOfflineUser(makeUser())
+
+        return true
+      })
+
+      const router = await renderAt('/')
+
+      expect(await screen.findByText(HOME_GREETING)).toBeVisible()
+      expect(router.state.location.pathname).toBe('/')
+      expect(authStore.getState()).toMatchObject({
+        status: 'offline',
+        accessToken: null,
+      })
+    })
+
+    it('refresh gagal karena jaringan tanpa profil cache → /sign-in?offline=1 dengan pesan', async () => {
       refreshResolves('offline')
 
       const router = await renderAt('/')
@@ -333,7 +343,6 @@ describe('routes', () => {
       ['/accounts', 'Akun'],
       ['/categories', 'Kategori'],
       ['/profile', 'Profil'],
-      ['/security', 'Keamanan'],
     ])('%s dirender di dalam AppShell', async (path, heading) => {
       accountsLoaded([makeAccount()])
       categoriesLoaded([makeCategory()])
@@ -348,39 +357,6 @@ describe('routes', () => {
         screen.getByRole('heading', { level: 1, name: heading }),
       )
     })
-
-    it('tanpa PIN: /accounts dan /categories dialihkan ke /security', async () => {
-      jest.mocked(getPinStatus).mockResolvedValue({
-        configured: false,
-        failedAttempts: 0,
-        locked: false,
-      })
-
-      for (const path of ['/accounts', '/categories', '/']) {
-        const router = await renderAt(path)
-
-        await waitFor(() => {
-          expect(router.state.location.pathname).toBe('/security')
-        })
-        cleanup()
-      }
-    })
-
-    it.each(['/security', '/profile'])(
-      'tanpa PIN: %s tetap terbuka',
-      async (path) => {
-        jest.mocked(getPinStatus).mockResolvedValue({
-          configured: false,
-          failedAttempts: 0,
-          locked: false,
-        })
-
-        const router = await renderAt(path)
-
-        expect(await screen.findByTestId('app-shell')).toBeInTheDocument()
-        expect(router.state.location.pathname).toBe(path)
-      },
-    )
 
     it('navigasi bawah memuat Beranda, Akun, Kategori, Profil dan berpindah rute', async () => {
       const router = await renderAt('/')
@@ -412,20 +388,6 @@ describe('routes', () => {
           'page',
         )
       }
-    })
-
-    it('Profil menautkan ke /security lewat router', async () => {
-      const router = await renderAt('/profile')
-
-      await act(async () => {
-        fireEvent.click(
-          await screen.findByRole('link', { name: /Kunci aplikasi/ }),
-        )
-      })
-
-      await waitFor(() => {
-        expect(router.state.location.pathname).toBe('/security')
-      })
     })
   })
 

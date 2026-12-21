@@ -53,8 +53,8 @@ export function SignOutSection({ online }: { online: boolean }) {
         confirmLabel="Keluar"
         description={
           <>
-            Data di perangkat ini ikut dihapus, termasuk PIN kunci aplikasi.
-            Datamu tetap tersimpan di server dan muncul lagi saat kamu masuk.
+            Data di perangkat ini ikut dihapus. Datamu tetap tersimpan di server
+            dan muncul lagi saat kamu masuk.
             {unsynced > 0
               ? ` ${unsynced} catatan yang belum tersinkron akan hilang.`
               : ''}

@@ -162,9 +162,11 @@ Boilerplate `frontend-boilerplate-tsr` menyimpan access/refresh token di cookie 
 - Refresh token (30 hari, rotasi) di cookie `HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth`, di-set oleh API.
 - Saat aplikasi dibuka, panggil `POST /auth/refresh` (credentials: include).
 - FE dan API wajib **same-site** (mis. `app.domain` + `api.domain`), dan CORS memakai allowlist + credentials.
-- Saat offline, aplikasi tetap terbuka memakai data IndexedDB dan kunci PIN. Sinkron menunggu refresh berhasil.
+- Saat offline, aplikasi tetap terbuka baca-saja memakai data IndexedDB (profil pemilik tersimpan di perangkat). Sinkron menunggu refresh berhasil.
 
-### D-19 — Kunci aplikasi (BERLAKU, direvisi D-25)
+### D-19 — Kunci aplikasi (DIGANTIKAN D-26)
+
+> Tidak berlaku lagi: kunci aplikasi/PIN dihapus dari MVP oleh D-26. Isi di bawah hanya sebagai catatan sejarah.
 
 - PIN 6 digit diverifikasi lokal: hash PBKDF2 (WebCrypto, ≥ 210k iterasi) + salt di IndexedDB. Setelah 5 kali salah, wajib login ulang online.
 - Kunci aplikasi hanya memakai PIN (passkey dihapus dari MVP oleh D-25).
@@ -206,11 +208,20 @@ Pemasukan freelance, jatah akhir pekan berbeda, dan kanal notifikasi selain Web 
 Merevisi D-16, D-19, dan D-20:
 
 - **Google Sign-In dihapus dari MVP.** `POST /auth/google` dihapus. Masuk hanya dengan email **atau** username + password. T-1 ditutup.
-- **Passkey WebAuthn dihapus dari MVP.** `POST /auth/webauthn/{register,login}/{options,verify}` dan tabel `webauthn_credentials` dihapus. Kunci aplikasi cukup PIN (aturan PIN D-19 tetap).
+- **Passkey WebAuthn dihapus dari MVP.** `POST /auth/webauthn/{register,login}/{options,verify}` dan tabel `webauthn_credentials` dihapus. Kunci aplikasi cukup PIN (kemudian dihapus seluruhnya oleh D-26).
 - **Username wajib.** Diisi saat register, 3–30 karakter `[a-z0-9_.]`, unik case-insensitive (disimpan lowercase, indeks unik). Ikut di respons `/me` dan bisa diubah lewat `PATCH /me` (409 bila bentrok).
 - **Login:** body `{ identifier, password }`; `identifier` berisi `@` → email, selain itu → username.
 - **Register:** `{ email, username, password, ... }`; 409 dibedakan: `emailTaken` vs `usernameTaken`.
 - Konfirmasi hapus akun (D-20) cukup password. Token tetap mengikuti D-18.
+
+### D-26 — Kunci aplikasi/PIN dihapus dari MVP (BERLAKU, 2026-12-21)
+
+Atas keputusan pengguna (pemilik produk):
+
+- Kunci aplikasi/PIN dihapus dari MVP. **Meniadakan D-19 dan AC F01-3.** Tidak ada PIN, layar kunci, kunci idle 60 detik, kunci saat background, maupun batas 5× salah.
+- Keamanan perangkat mengandalkan kunci layar OS. Data IndexedDB dan access token di memori tidak dienkripsi (D-21 tetap usulan).
+- Tidak berubah: sesi memakai access token di memori + refresh token cookie HttpOnly (D-18), dan data lokal dibersihkan saat keluar manual atau hapus akun.
+- Buka offline tetap ada tanpa PIN: refresh gagal karena jaringan dan profil pemilik tersimpan di perangkat → aplikasi terbuka baca-saja; online kembali → refresh. Tanpa profil tersimpan → layar masuk.
 
 ## G. Masih terbuka (butuh input)
 

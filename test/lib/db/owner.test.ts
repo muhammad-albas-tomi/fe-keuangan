@@ -32,7 +32,7 @@ const account: AccountDto = {
 
 async function seedLocalData() {
   await put('accounts', account)
-  await kvSet('lock.pin', { hash: 'x' })
+  await kvSet('cache.sample', { hash: 'x' })
   await enqueue({
     entity: 'transaction',
     id: 'trx-1',
@@ -54,14 +54,14 @@ describe('lib/db/owner', () => {
       expect(await kvGet<string>(OWNER_KEY)).toBe('user-a')
     })
 
-    it('pemilik sama: data lokal (cache, antrean, PIN) dipertahankan', async () => {
+    it('pemilik sama: data lokal (cache, antrean, kv) dipertahankan', async () => {
       await ensureOwner('user-a')
       await seedLocalData()
 
       await expect(ensureOwner('user-a')).resolves.toBe(false)
 
       expect(await getAll('accounts')).toEqual([account])
-      expect(await kvGet('lock.pin')).toEqual({ hash: 'x' })
+      expect(await kvGet('cache.sample')).toEqual({ hash: 'x' })
     })
 
     it('pengguna lain: SEMUA store dikosongkan sebelum pemilik baru dicatat', async () => {
@@ -72,7 +72,7 @@ describe('lib/db/owner', () => {
       await expect(ensureOwner('user-b')).resolves.toBe(true)
 
       expect(await getAll('accounts')).toEqual([])
-      expect(await kvGet('lock.pin')).toBeUndefined()
+      expect(await kvGet('cache.sample')).toBeUndefined()
       expect(await kvGet(SESSION_USER_KEY)).toBeUndefined()
       expect(await kvGet<string>(OWNER_KEY)).toBe('user-b')
 
@@ -123,6 +123,6 @@ describe('lib/db/owner', () => {
 
     expect(await getAll('accounts')).toEqual([])
     expect(await kvGet(OWNER_KEY)).toBeUndefined()
-    expect(await kvGet('lock.pin')).toBeUndefined()
+    expect(await kvGet('cache.sample')).toBeUndefined()
   })
 })

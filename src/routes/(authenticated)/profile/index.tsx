@@ -10,7 +10,6 @@ import { fetchProfile, profileQueryKey } from '#/lib/profile/api'
 
 import { DeleteAccountSection } from './-components/delete-account-section'
 import { ProfileForm } from './-components/profile-form'
-import { SecurityLink } from './-components/security-link'
 import { SignOutSection } from './-components/sign-out-section'
 
 export const Route = createFileRoute('/(authenticated)/profile/')({
@@ -56,7 +55,6 @@ function ProfilePage() {
       )}
 
       <ProfileForm online={online} user={user} />
-      <SecurityLink />
       <SignOutSection online={online} />
       <DeleteAccountSection online={online} />
     </div>

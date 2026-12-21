@@ -1,11 +1,4 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import {
-  RouterProvider,
-  createMemoryHistory,
-  createRootRoute,
-  createRoute,
-  createRouter,
-} from '@tanstack/react-router'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
@@ -59,42 +52,20 @@ function setOnline(online: boolean) {
 
 let queryClient: QueryClient
 
-// Halaman dirender di router kecil: tautan Keamanan memakai `<Link>` bertipe.
 async function renderPage() {
-  const client = (queryClient = new QueryClient({
+  queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
-  }))
-  const rootRoute = createRootRoute({
-    component: () => (
-      <AuthProvider>
-        <QueryClientProvider client={client}>
-          <ProfilePage />
-        </QueryClientProvider>
-      </AuthProvider>
-    ),
-  })
-  const routeTree = rootRoute.addChildren([
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/',
-      component: () => null,
-    }),
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/security',
-      component: () => null,
-    }),
-  ])
-  const router = createRouter({
-    routeTree,
-    history: createMemoryHistory({ initialEntries: ['/'] }),
   })
 
   await act(async () => {
-    render(<RouterProvider router={router} />)
+    render(
+      <AuthProvider>
+        <QueryClientProvider client={queryClient}>
+          <ProfilePage />
+        </QueryClientProvider>
+      </AuthProvider>,
+    )
   })
-
-  return router
 }
 
 describe('routes/(authenticated)/profile', () => {
@@ -116,7 +87,7 @@ describe('routes/(authenticated)/profile', () => {
   })
 
   describe('tampilan', () => {
-    it('menampilkan akun, preferensi, keamanan, keluar, dan zona berbahaya', async () => {
+    it('menampilkan akun, preferensi, keluar, dan zona berbahaya', async () => {
       await renderPage()
 
       expect(screen.getByRole('heading', { name: 'Profil' })).toBeVisible()
@@ -134,7 +105,6 @@ describe('routes/(authenticated)/profile', () => {
       ).toHaveAccessibleDescription(
         /Untuk tanggal 29–31, bulan yang lebih pendek memulai periode di hari terakhir/,
       )
-      expect(screen.getByRole('heading', { name: 'Keamanan' })).toBeVisible()
       expect(screen.getByRole('button', { name: 'Keluar' })).toBeEnabled()
       expect(
         screen.getByRole('heading', { name: 'Zona berbahaya' }),
@@ -303,20 +273,6 @@ describe('routes/(authenticated)/profile', () => {
     })
   })
 
-  describe('keamanan', () => {
-    it('tautan Kunci aplikasi berpindah ke /security lewat router', async () => {
-      const user = userEvent.setup()
-
-      const router = await renderPage()
-
-      const link = screen.getByRole('link', { name: /Kunci aplikasi/ })
-
-      expect(link).toHaveAttribute('href', '/security')
-      await user.click(link)
-      expect(router.state.location.pathname).toBe('/security')
-    })
-  })
-
   describe('sesi berakhir saat halaman terbuka', () => {
     it('cache dikosongkan tanpa pengguna: /me tidak diambil ulang (tanpa token)', async () => {
       await renderPage()
@@ -346,7 +302,7 @@ describe('routes/(authenticated)/profile', () => {
       })
 
       expect(dialog).toHaveAccessibleDescription(
-        /Data di perangkat ini ikut dihapus, termasuk PIN/,
+        /Data di perangkat ini ikut dihapus/,
       )
       expect(mockSignOut).not.toHaveBeenCalled()
 

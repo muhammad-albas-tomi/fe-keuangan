@@ -113,7 +113,7 @@ describe('lib/db/stores', () => {
   it('clearAllUserData mengosongkan semua store', async () => {
     await put('accounts', makeAccount())
     await put('categories', makeCategory())
-    await kvSet('lock.pin', { hash: 'x' })
+    await kvSet('cache.sample', { hash: 'x' })
     await enqueue({
       entity: 'transaction',
       id: 'tx-1',

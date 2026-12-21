@@ -69,7 +69,7 @@ export async function kvDelete(key: string) {
   await db.delete('kv', key)
 }
 
-// Mengosongkan semua store (data, antrean, kv termasuk PIN dan cache sesi)
+// Mengosongkan semua store (data, antrean, kv termasuk pemilik dan cache sesi)
 // dalam satu transaksi. Dipakai saat keluar dan hapus akun.
 export async function clearAllUserData() {
   const db = await getDb()

@@ -3,7 +3,7 @@ import { act, renderHook } from '@testing-library/react'
 import type { RefreshResult } from '#/lib/auth'
 import { authStore, defaultInitState } from '#/lib/auth/store'
 import { navigation } from '#/lib/axios'
-import { useSessionRecovery } from '#/lib/lock/recovery'
+import { useSessionRecovery } from '#/lib/auth/recovery'
 
 const mockRefresh = jest.fn<Promise<RefreshResult>, []>()
 

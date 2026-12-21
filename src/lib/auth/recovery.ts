@@ -10,8 +10,7 @@ import { navigation } from '#/lib/axios'
  * memicu refresh. Berhasil → status `authenticated` dan app lanjut normal
  * (sinkron boleh jalan lagi). Ditolak → sesi sudah tidak berlaku, ke layar
  * masuk. Masih gagal karena jaringan → tetap baca-saja sampai `online`
- * berikutnya. Berjalan juga saat layar kunci tampil: sesi di memori bukan
- * bagian dari gerbang UI.
+ * berikutnya.
  */
 export function useSessionRecovery() {
   const offline = useStore(authStore, (state) => state.status === 'offline')
