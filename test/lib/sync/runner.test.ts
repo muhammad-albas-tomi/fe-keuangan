@@ -10,6 +10,8 @@ import type { OutboxOperation } from '#/lib/db/schema'
 import { SYNC_LOCK_NAME, createSyncRunner } from '#/lib/sync/runner'
 import type { SyncRunner, SyncRunnerOptions } from '#/lib/sync/runner'
 
+import { makeTransactionInput } from '../db/fixtures'
+
 const runners: SyncRunner[] = []
 
 function setup(overrides: Partial<SyncRunnerOptions> = {}) {
@@ -40,7 +42,7 @@ function enqueueCreate(id: string) {
     entity: 'transaction',
     id,
     baseVersion: null,
-    data: { amount: 10_000 },
+    data: makeTransactionInput(),
   })
 }
 
