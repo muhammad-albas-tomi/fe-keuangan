@@ -62,6 +62,32 @@ describe('requestPersistentStorage', () => {
     await expect(request()).resolves.toBe(expected)
   })
 
+  it('kegagalan persist() menjadi denied dan boleh dicoba lagi', async () => {
+    const storage = {
+      persisted: jest.fn().mockResolvedValue(false),
+      persist: jest
+        .fn()
+        .mockRejectedValueOnce(new Error('gagal'))
+        .mockResolvedValueOnce(true),
+    }
+    stubStorage(storage)
+    const request = await loadRequest()
+
+    await expect(request()).resolves.toBe('denied')
+    await expect(request()).resolves.toBe('persisted')
+    expect(storage.persist).toHaveBeenCalledTimes(2)
+  })
+
+  it('kegagalan persisted() menjadi denied', async () => {
+    stubStorage({
+      persisted: jest.fn().mockRejectedValue(new Error('gagal')),
+      persist: jest.fn(),
+    })
+    const request = await loadRequest()
+
+    await expect(request()).resolves.toBe('denied')
+  })
+
   it('hanya meminta sekali per muat halaman', async () => {
     const storage = {
       persisted: jest.fn().mockResolvedValue(false),
