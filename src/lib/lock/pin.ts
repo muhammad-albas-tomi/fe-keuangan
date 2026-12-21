@@ -1,3 +1,4 @@
+import { getDb } from '#/lib/db/database'
 import { kvGet, kvSet } from '#/lib/db/stores'
 
 // D-19: PIN 6 digit, diverifikasi lokal. Hash PBKDF2-SHA256 (WebCrypto) dan
@@ -119,8 +120,32 @@ async function readRecord() {
   return isPinRecord(value) ? value : undefined
 }
 
-// Baca-ubah-tulis `failedAttempts` harus serial, termasuk lintas tab, agar
-// percobaan paralel tidak melewati batas.
+/**
+ * Baca-ubah-tulis rekaman PIN dalam SATU transaksi `readwrite` pada `kv`.
+ * IndexedDB menjalankan transaksi tulis pada store yang sama satu per satu,
+ * jadi tidak ada lost update antar pemanggil serentak, di tab yang sama
+ * maupun lintas tab, tanpa bergantung pada Web Locks.
+ */
+async function updateRecord<T>(
+  update: (record: PinRecord | undefined) => {
+    next?: PinRecord
+    result: T
+  },
+): Promise<T> {
+  const db = await getDb()
+  const tx = db.transaction('kv', 'readwrite')
+  const value: unknown = await tx.store.get(PIN_KV_KEY)
+  const { next, result } = update(isPinRecord(value) ? value : undefined)
+
+  if (next) await tx.store.put(next, PIN_KV_KEY)
+
+  await tx.done
+
+  return result
+}
+
+// Atomisitas hitungan dijamin `updateRecord`. Web Lock hanya menyerialkan
+// derivasi PBKDF2 yang mahal (lintas tab) bila tersedia.
 async function withPinLock<T>(task: () => Promise<T>): Promise<T> {
   if ('locks' in navigator) {
     return navigator.locks.request(PIN_LOCK_NAME, task)
@@ -166,18 +191,28 @@ export async function setPin(pin: string) {
  */
 export function verifyPin(pin: string): Promise<VerifyPinResult> {
   return withPinLock(async () => {
-    const record = await readRecord()
+    // Hitungan dinaikkan dan disimpan atomik sebelum derivasi.
+    const claim = await updateRecord<
+      | { kind: 'claimed'; record: PinRecord; failedAttempts: number }
+      | { kind: 'missing' | 'locked' }
+    >((record) => {
+      if (!record) return { result: { kind: 'missing' } }
 
-    if (!record) return { ok: false, reason: 'missing' }
+      if (record.failedAttempts >= MAX_PIN_ATTEMPTS) {
+        return { result: { kind: 'locked' } }
+      }
 
-    if (record.failedAttempts >= MAX_PIN_ATTEMPTS) {
-      return { ok: false, reason: 'locked' }
-    }
+      const failedAttempts = record.failedAttempts + 1
 
-    const failedAttempts = record.failedAttempts + 1
+      return {
+        next: { ...record, failedAttempts },
+        result: { kind: 'claimed', record, failedAttempts },
+      }
+    })
 
-    await kvSet(PIN_KV_KEY, { ...record, failedAttempts })
+    if (claim.kind !== 'claimed') return { ok: false, reason: claim.kind }
 
+    const { record, failedAttempts } = claim
     const derived = await derive(
       pin,
       fromBase64(record.salt),
@@ -193,7 +228,14 @@ export function verifyPin(pin: string): Promise<VerifyPinResult> {
       }
     }
 
-    await kvSet(PIN_KV_KEY, { ...record, failedAttempts: 0 })
+    // Reset hanya bila PIN yang sama masih tersimpan (bukan diganti setPin).
+    await updateRecord((current) => ({
+      next:
+        current?.hash === record.hash && current.salt === record.salt
+          ? { ...current, failedAttempts: 0 }
+          : undefined,
+      result: undefined,
+    }))
 
     return { ok: true }
   })
@@ -201,11 +243,11 @@ export function verifyPin(pin: string): Promise<VerifyPinResult> {
 
 /** Mengembalikan hitungan salah ke 0, mis. setelah masuk ulang online. */
 export function resetFailures() {
-  return withPinLock(async () => {
-    const record = await readRecord()
-
-    if (!record || record.failedAttempts === 0) return
-
-    await kvSet(PIN_KV_KEY, { ...record, failedAttempts: 0 })
-  })
+  return updateRecord((record) => ({
+    next:
+      record && record.failedAttempts !== 0
+        ? { ...record, failedAttempts: 0 }
+        : undefined,
+    result: undefined,
+  }))
 }

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
 import { cx, focusRing } from '#/components/ui/cx'
@@ -83,6 +83,14 @@ export function PinPad({
     setDigits(digits.slice(0, -1))
   }
 
+  // Pendengar dipasang sekali; ia memanggil handler terbaru lewat ref agar
+  // tidak dilepas-pasang di setiap render.
+  const keyActions = useRef({ addDigit, removeDigit })
+
+  useEffect(() => {
+    keyActions.current = { addDigit, removeDigit }
+  })
+
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if (
@@ -97,17 +105,17 @@ export function PinPad({
 
       if (/^[0-9]$/.test(event.key)) {
         event.preventDefault()
-        addDigit(event.key)
+        keyActions.current.addDigit(event.key)
       } else if (event.key === 'Backspace') {
         event.preventDefault()
-        removeDigit()
+        keyActions.current.removeDigit()
       }
     }
 
     document.addEventListener('keydown', handleKeyDown)
 
     return () => document.removeEventListener('keydown', handleKeyDown)
-  })
+  }, [])
 
   return (
     <div

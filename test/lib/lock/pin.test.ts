@@ -196,6 +196,89 @@ describe('verifyPin', () => {
     })
   })
 
+  it('percobaan salah serentak tanpa Web Locks tidak kehilangan hitungan', async () => {
+    await setPin(PIN)
+
+    expect('locks' in navigator).toBe(false)
+
+    const results = await Promise.all(
+      Array.from({ length: 3 }, () => verifyPin(OTHER_PIN)),
+    )
+
+    expect(
+      results
+        .map((result) =>
+          'failedAttempts' in result ? result.failedAttempts : 0,
+        )
+        .sort(),
+    ).toEqual([1, 2, 3])
+    expect((await readRecord()).failedAttempts).toBe(3)
+  })
+
+  it('percobaan serentak melebihi batas: tepat 5 dihitung, sisanya locked', async () => {
+    await setPin(PIN)
+
+    const deriveBits = jest.spyOn(crypto.subtle, 'deriveBits')
+    const results = await Promise.all(
+      Array.from({ length: 8 }, () => verifyPin(OTHER_PIN)),
+    )
+
+    expect(
+      results.filter(
+        (result) => result.ok === false && result.reason === 'wrong',
+      ),
+    ).toHaveLength(5)
+    expect(
+      results.filter(
+        (result) => result.ok === false && result.reason === 'locked',
+      ),
+    ).toHaveLength(3)
+    expect(deriveBits).toHaveBeenCalledTimes(5)
+    expect((await readRecord()).failedAttempts).toBe(5)
+  })
+
+  it('PIN benar serentak dengan yang salah tidak menyisakan hitungan basi', async () => {
+    await setPin(PIN)
+
+    const results = await Promise.all([
+      verifyPin(OTHER_PIN),
+      verifyPin(PIN),
+      verifyPin(OTHER_PIN),
+    ])
+
+    expect(results[1]).toEqual({ ok: true })
+    // Hitungan akhir hanya berisi salah yang terjadi setelah reset; tidak
+    // pernah melebihi jumlah percobaan salah.
+    expect((await readRecord()).failedAttempts).toBeLessThanOrEqual(2)
+  })
+
+  it('verifikasi benar tidak mereset bila PIN diganti selama derivasi', async () => {
+    await setPin(PIN)
+
+    const original = await readRecord()
+    const realDerive = crypto.subtle.deriveBits.bind(crypto.subtle)
+
+    jest
+      .spyOn(crypto.subtle, 'deriveBits')
+      .mockImplementationOnce(async (...args) => {
+        // Saat derivasi berjalan, PIN diganti dan satu percobaan salah tercatat.
+        await setPin(OTHER_PIN)
+        await kvSet(PIN_KV_KEY, {
+          ...(await readRecord()),
+          failedAttempts: 2,
+        })
+
+        return realDerive(...args)
+      })
+
+    expect(await verifyPin(PIN)).toEqual({ ok: true })
+
+    const record = await readRecord()
+
+    expect(record.hash).not.toBe(original.hash)
+    expect(record.failedAttempts).toBe(2)
+  })
+
   it('menyerialkan percobaan lewat Web Locks agar hitungan tidak hilang', async () => {
     await setPin(PIN)
 

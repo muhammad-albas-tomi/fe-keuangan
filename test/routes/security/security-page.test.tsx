@@ -236,6 +236,30 @@ describe('SecurityPage: PIN sudah ada', () => {
     expect((await kvGet<PinRecord>(PIN_KV_KEY))?.failedAttempts).toBe(5)
   })
 
+  it('Batal setelah PIN lama salah berturut-turut memuat ulang status: terkunci', async () => {
+    const user = setup()
+
+    await openChangeFlow(user)
+
+    for (let attempt = 1; attempt < MAX_PIN_ATTEMPTS; attempt += 1) {
+      await typePin(user, NEW_PIN)
+      await screen.findByText(
+        `PIN salah. Sisa ${MAX_PIN_ATTEMPTS - attempt} percobaan.`,
+      )
+      await waitForBusyToEnd()
+    }
+
+    await typePin(user, NEW_PIN)
+    await screen.findByText(/PIN salah terlalu sering/)
+    await user.click(screen.getByRole('button', { name: 'Batal' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'PIN salah terlalu sering',
+    )
+    expect(screen.getByRole('button', { name: /Ubah PIN/ })).toBeDisabled()
+    expect(mockGetPinStatus).toHaveBeenCalledTimes(2)
+  })
+
   it('PIN yang sudah terkunci menonaktifkan Ubah PIN dan menjelaskan alasannya', async () => {
     for (let attempt = 0; attempt < MAX_PIN_ATTEMPTS; attempt += 1) {
       await verifyPin(NEW_PIN)
