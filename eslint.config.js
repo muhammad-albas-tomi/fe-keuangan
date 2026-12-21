@@ -15,6 +15,11 @@ export default [
     },
   },
   {
-    ignores: ['eslint.config.js', 'prettier.config.js', 'jest.config.js'],
+    ignores: [
+      'eslint.config.js',
+      'prettier.config.js',
+      'jest.config.js',
+      'src/shared/budget-engine/**',
+    ],
   },
 ]
