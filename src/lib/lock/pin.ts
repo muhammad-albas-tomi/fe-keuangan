@@ -1,6 +1,8 @@
 import { getDb } from '#/lib/db/database'
 import { kvGet, kvSet } from '#/lib/db/stores'
 
+import { lockStore } from './store'
+
 // D-19: PIN 6 digit, diverifikasi lokal. Hash PBKDF2-SHA256 (WebCrypto) dan
 // salt disimpan di IndexedDB `kv`. PIN sendiri tidak pernah disimpan.
 export const PIN_LENGTH = 6
@@ -182,6 +184,9 @@ export async function setPin(pin: string) {
 
     await kvSet(PIN_KV_KEY, record)
   })
+
+  // Gerbang kunci tahu PIN sudah ada tanpa menunggu navigasi berikutnya.
+  lockStore.getState().setPinConfigured(true)
 }
 
 /**
