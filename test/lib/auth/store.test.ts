@@ -1,85 +1,55 @@
-import { authStore, createAuthStore, defaultInitState } from '#/lib/auth/store'
+import { createAuthStore, defaultInitState } from '#/lib/auth/store'
+
+import { makeSession } from './fixtures'
 
 describe('lib/auth/store', () => {
-  it('state awal kosong (belum terautentikasi)', () => {
+  it('state awal: belum dicek, tanpa token dan pengguna', () => {
+    expect(createAuthStore().getState()).toMatchObject({
+      accessToken: null,
+      expiresAt: null,
+      user: null,
+      status: 'unknown',
+    })
+  })
+
+  it('setSession menghitung expiresAt dari expiresIn tanpa decode JWT', () => {
     const store = createAuthStore()
+    const session = makeSession('access')
+
+    store.getState().setSession(session, 1_000)
+
+    expect(store.getState()).toMatchObject({
+      accessToken: 'access',
+      expiresAt: 1_000 + 900 * 1000,
+      user: session.user,
+      status: 'authenticated',
+    })
+  })
+
+  it('clear mengosongkan token dan pengguna dengan status yang diminta', () => {
+    const store = createAuthStore()
+
+    store.getState().setSession(makeSession('access'))
+    store.getState().clear('anonymous')
+
+    expect(store.getState()).toMatchObject({
+      ...defaultInitState,
+      status: 'anonymous',
+    })
+  })
+
+  it('markOffline membuang token tetapi mempertahankan pengguna', () => {
+    const store = createAuthStore()
+    const session = makeSession('access')
+
+    store.getState().setSession(session)
+    store.getState().markOffline()
 
     expect(store.getState()).toMatchObject({
       accessToken: null,
-      refreshToken: null,
-      is2Fa: false,
-      isSetupCompleted: false,
-      tempToken: null,
-      userRole: null,
-      userRegionId: null,
+      expiresAt: null,
+      user: session.user,
+      status: 'offline',
     })
-    expect(defaultInitState.accessToken).toBeNull()
-  })
-
-  it('bisa diinisialisasi dengan token yang sudah ada', () => {
-    const store = createAuthStore({
-      ...defaultInitState,
-      accessToken: 'access',
-      refreshToken: 'refresh',
-    })
-
-    expect(store.getState().accessToken).toBe('access')
-    expect(store.getState().refreshToken).toBe('refresh')
-  })
-
-  it('setAccessToken dan clearAccessToken', () => {
-    const store = createAuthStore()
-
-    store.getState().setAccessToken('token')
-    expect(store.getState().accessToken).toBe('token')
-
-    store.getState().clearAccessToken()
-    expect(store.getState().accessToken).toBeNull()
-  })
-
-  it('setRefreshToken dan clearRefreshToken', () => {
-    const store = createAuthStore()
-
-    store.getState().setRefreshToken('refresh')
-    expect(store.getState().refreshToken).toBe('refresh')
-
-    store.getState().clearRefreshToken()
-    expect(store.getState().refreshToken).toBeNull()
-  })
-
-  it('setTwoFactorEnabled dan setIsSetupCompleted', () => {
-    const store = createAuthStore()
-
-    store.getState().setTwoFactorEnabled(true)
-    expect(store.getState().is2Fa).toBe(true)
-
-    store.getState().setIsSetupCompleted(true)
-    expect(store.getState().isSetupCompleted).toBe(true)
-  })
-
-  it('clearAll mengosongkan token dan status 2FA', () => {
-    const store = createAuthStore({
-      ...defaultInitState,
-      accessToken: 'access',
-      refreshToken: 'refresh',
-      is2Fa: true,
-    })
-
-    store.getState().clearAll()
-
-    expect(store.getState()).toMatchObject({
-      accessToken: null,
-      refreshToken: null,
-      is2Fa: false,
-    })
-  })
-
-  it('authStore adalah singleton yang bisa dipakai di luar React', () => {
-    authStore.getState().setAccessToken('global')
-
-    expect(authStore.getState().accessToken).toBe('global')
-
-    authStore.getState().clearAll()
-    expect(authStore.getState().accessToken).toBeNull()
   })
 })

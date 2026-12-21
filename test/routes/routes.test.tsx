@@ -1,31 +1,44 @@
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
-import { authConfig } from '#/config/auth'
-import { defaultInitState } from '#/lib/auth/store'
+import { NETWORK_ERROR_MESSAGE } from '#/lib/auth'
+import type { RefreshResult } from '#/lib/auth'
+import { authStore, defaultInitState } from '#/lib/auth/store'
+import type { SessionStatus } from '#/lib/auth/store'
 import { getRouter } from '#/router'
 
+import { makeSession } from '../lib/auth/fixtures'
+
 const mockLoginAction = jest.fn()
+const mockRefreshSession = jest.fn<Promise<RefreshResult>, []>()
 
 jest.mock('#/lib/auth', () => ({
-  loginAction: (...args: unknown[]) => mockLoginAction(...args),
+  ...jest.requireActual<object>('#/lib/auth'),
+  loginAction: (...args: Array<unknown>) => mockLoginAction(...args),
+  refreshSession: () => mockRefreshSession(),
 }))
 jest.mock('@sentry/react', () => ({ captureException: jest.fn() }))
 jest.mock('@tanstack/react-router-devtools', () => ({
   TanStackRouterDevtoolsPanel: () => null,
 }))
 
-const COOKIE_NAME = authConfig.cookie.name
 const EMPTY_STATE = 'Batas harian tampil setelah anggaran bulanan diisi.'
 
-function setAuthCookie(accessToken: string | null) {
-  document.cookie = `${COOKIE_NAME}=${btoa(
-    JSON.stringify({ data: { ...defaultInitState, accessToken } }),
-  )}; path=/; max-age=60`
+function setStatus(status: SessionStatus) {
+  if (status === 'authenticated') {
+    authStore.getState().setSession(makeSession('access'))
+  } else {
+    authStore.setState({ ...defaultInitState, status })
+  }
 }
 
-function clearAuthCookie() {
-  document.cookie = `${COOKIE_NAME}=; path=/; max-age=0`
+/** Refresh tiruan yang ikut memperbarui store seperti aslinya. */
+function refreshResolves(result: RefreshResult) {
+  mockRefreshSession.mockImplementation(async () => {
+    setStatus(result)
+
+    return result
+  })
 }
 
 async function renderAt(path: string) {
@@ -36,174 +49,202 @@ async function renderAt(path: string) {
   await act(async () => {
     render(<RouterProvider router={router} />)
   })
+
+  return router
+}
+
+async function submitLogin(identifier: string, password: string) {
+  await act(async () => {
+    fireEvent.change(screen.getByTestId('identifier-input'), {
+      target: { value: identifier },
+    })
+    fireEvent.change(screen.getByTestId('password-input'), {
+      target: { value: password },
+    })
+  })
+  await act(async () => {
+    fireEvent.click(screen.getByTestId('submit-button'))
+  })
 }
 
 describe('routes', () => {
   beforeEach(() => {
-    clearAuthCookie()
+    authStore.setState(defaultInitState)
     mockLoginAction.mockReset()
+    mockRefreshSession.mockReset()
   })
 
   describe('guard (authenticated)', () => {
-    it('pengunjung tanpa sesi diarahkan ke /sign-in', async () => {
+    it('status unknown memanggil refresh; berhasil → Beranda di AppShell', async () => {
+      refreshResolves('authenticated')
+
       await renderAt('/')
 
       await waitFor(() => {
-        expect(screen.getByRole('heading', { name: 'Sign In' }))
+        expect(screen.getByText(EMPTY_STATE)).toBeInTheDocument()
       })
-    })
-
-    it('pengunjung bersesi melihat Beranda di dalam AppShell', async () => {
-      setAuthCookie('token')
-
-      await renderAt('/')
-
-      expect(
-        screen.getByRole('heading', { name: 'Beranda' }),
-      ).toBeInTheDocument()
+      expect(mockRefreshSession).toHaveBeenCalledTimes(1)
       expect(screen.getByTestId('app-shell')).toContainElement(
         screen.getByText(EMPTY_STATE),
       )
-      // Baru satu item nav: navigasi bawah disembunyikan.
+      expect(screen.getByRole('heading', { name: 'Beranda' })).toBeVisible()
       expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
       expect(screen.getByTestId('devtools')).toBeInTheDocument()
+    })
+
+    it('refresh ditolak (401) → /sign-in?redirect=<tujuan>', async () => {
+      refreshResolves('anonymous')
+
+      const router = await renderAt('/?aksi=catat')
+
+      await waitFor(() => {
+        expect(screen.getByTestId('identifier-input')).toBeInTheDocument()
+      })
+      expect(router.state.location.pathname).toBe('/sign-in')
+      expect(router.state.location.search).toEqual({
+        redirect: '/?aksi=catat',
+      })
+    })
+
+    it('refresh gagal karena jaringan → /sign-in?offline=1 dengan pesan', async () => {
+      refreshResolves('offline')
+
+      const router = await renderAt('/')
+
+      await waitFor(() => {
+        expect(screen.getByRole('status')).toHaveTextContent(
+          NETWORK_ERROR_MESSAGE,
+        )
+      })
+      expect(router.state.location.search).toEqual({ offline: 1 })
+      expect(router.state.location.href).toBe('/sign-in?offline=1')
+    })
+
+    it('sudah authenticated: tanpa refresh', async () => {
+      setStatus('authenticated')
+
+      await renderAt('/')
+
+      expect(screen.getByText(EMPTY_STATE)).toBeInTheDocument()
+      expect(mockRefreshSession).not.toHaveBeenCalled()
+    })
+
+    it('anonymous (sudah keluar): langsung ke /sign-in tanpa refresh', async () => {
+      setStatus('anonymous')
+
+      await renderAt('/')
+
+      await waitFor(() => {
+        expect(screen.getByTestId('identifier-input')).toBeInTheDocument()
+      })
+      expect(mockRefreshSession).not.toHaveBeenCalled()
+    })
+
+    it('offline: dicoba refresh lagi', async () => {
+      setStatus('offline')
+      refreshResolves('authenticated')
+
+      await renderAt('/')
+
+      await waitFor(() => {
+        expect(screen.getByText(EMPTY_STATE)).toBeInTheDocument()
+      })
+      expect(mockRefreshSession).toHaveBeenCalledTimes(1)
     })
   })
 
   describe('guard (auth)', () => {
-    it('pengunjung bersesi yang buka /sign-in diarahkan ke /', async () => {
-      setAuthCookie('token')
+    it('status unknown + cookie refresh valid → diarahkan ke /', async () => {
+      refreshResolves('authenticated')
 
       await renderAt('/sign-in')
 
       await waitFor(() => {
         expect(screen.getByText(EMPTY_STATE)).toBeInTheDocument()
       })
+      expect(mockRefreshSession).toHaveBeenCalledTimes(1)
     })
 
-    it('pengunjung tanpa sesi melihat form login', async () => {
+    it('sudah authenticated → diarahkan ke / tanpa refresh', async () => {
+      setStatus('authenticated')
+
       await renderAt('/sign-in')
 
-      expect(
-        screen.getByRole('heading', { name: 'Sign In' }),
-      ).toBeInTheDocument()
-      expect(screen.getByTestId('username-input')).toBeInTheDocument()
+      await waitFor(() => {
+        expect(screen.getByText(EMPTY_STATE)).toBeInTheDocument()
+      })
+      expect(mockRefreshSession).not.toHaveBeenCalled()
+    })
+
+    it('tanpa sesi melihat form masuk dengan field identifier', async () => {
+      refreshResolves('anonymous')
+
+      await renderAt('/sign-in')
+
+      expect(screen.getByLabelText('Email atau username')).toBeInTheDocument()
       expect(screen.getByTestId('password-input')).toBeInTheDocument()
       expect(screen.getByTestId('submit-button')).toBeDisabled()
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
     })
   })
 
   describe('halaman sign-in', () => {
-    it('submit sukses menavigasi ke /', async () => {
+    beforeEach(() => {
+      setStatus('anonymous')
+    })
+
+    it('sukses: loginAction({identifier, password}) lalu ke redirect', async () => {
       mockLoginAction.mockImplementation(async () => {
-        // loginAction asli menulis cookie sesi sebelum navigasi.
-        setAuthCookie('access')
+        setStatus('authenticated')
 
-        return {
-          ok: true,
-          message: null,
-          data: { ...defaultInitState, accessToken: 'access' },
-        }
+        return { ok: true, data: makeSession('access').user }
       })
 
-      await renderAt('/sign-in')
-
-      await act(async () => {
-        fireEvent.change(screen.getByTestId('username-input'), {
-          target: { value: 'budi' },
-        })
-        fireEvent.change(screen.getByTestId('password-input'), {
-          target: { value: 'rahasia' },
-        })
-      })
-      await act(async () => {
-        fireEvent.click(screen.getByTestId('submit-button'))
-      })
+      const router = await renderAt('/sign-in?redirect=%2F%3Faksi%3Dcatat')
+      await submitLogin('budi@example.com', 'rahasia')
 
       expect(mockLoginAction).toHaveBeenCalledWith({
-        username: 'budi',
+        identifier: 'budi@example.com',
         password: 'rahasia',
       })
       await waitFor(() => {
         expect(screen.getByText(EMPTY_STATE)).toBeInTheDocument()
       })
+      expect(router.state.location.href).toBe('/?aksi=catat')
     })
 
-    it('submit gagal menampilkan pesan error', async () => {
+    it.each(['//evil.example', '/\\evil.example', 'https://evil.example'])(
+      'redirect eksternal %s diabaikan (ke /)',
+      async (target) => {
+        mockLoginAction.mockImplementation(async () => {
+          setStatus('authenticated')
+
+          return { ok: true, data: makeSession('access').user }
+        })
+
+        const router = await renderAt(
+          `/sign-in?redirect=${encodeURIComponent(target)}`,
+        )
+        expect(router.state.location.search).toEqual({})
+        await submitLogin('budi', 'rahasia')
+
+        await waitFor(() => {
+          expect(router.state.location.href).toBe('/')
+        })
+      },
+    )
+
+    it('gagal: menampilkan pesan dari aksi', async () => {
       mockLoginAction.mockResolvedValueOnce({
         ok: false,
-        message: ['Kredensial tidak valid.'],
-        data: null,
+        message: 'Email/username atau kata sandi salah.',
       })
 
       await renderAt('/sign-in')
-
-      await act(async () => {
-        fireEvent.change(screen.getByTestId('username-input'), {
-          target: { value: 'budi' },
-        })
-        fireEvent.change(screen.getByTestId('password-input'), {
-          target: { value: 'salah' },
-        })
-      })
-      await act(async () => {
-        fireEvent.click(screen.getByTestId('submit-button'))
-      })
+      await submitLogin('budi', 'salah')
 
       expect(await screen.findByRole('alert')).toHaveTextContent(
-        'Kredensial tidak valid.',
-      )
-    })
-
-    it('respons is2Fa menampilkan pesan dua faktor', async () => {
-      mockLoginAction.mockResolvedValueOnce({
-        ok: true,
-        message: null,
-        data: { ...defaultInitState, is2Fa: true, tempToken: 'tmp' },
-      })
-
-      await renderAt('/sign-in')
-
-      await act(async () => {
-        fireEvent.change(screen.getByTestId('username-input'), {
-          target: { value: 'budi' },
-        })
-        fireEvent.change(screen.getByTestId('password-input'), {
-          target: { value: 'rahasia' },
-        })
-      })
-      await act(async () => {
-        fireEvent.click(screen.getByTestId('submit-button'))
-      })
-
-      expect(await screen.findByRole('alert')).toHaveTextContent(
-        'Autentikasi dua faktor diperlukan',
-      )
-    })
-
-    it('message non-array tetap tampil', async () => {
-      mockLoginAction.mockResolvedValueOnce({
-        ok: false,
-        message: 'Server sedang down',
-        data: null,
-      })
-
-      await renderAt('/sign-in')
-
-      await act(async () => {
-        fireEvent.change(screen.getByTestId('username-input'), {
-          target: { value: 'budi' },
-        })
-        fireEvent.change(screen.getByTestId('password-input'), {
-          target: { value: 'x' },
-        })
-      })
-      await act(async () => {
-        fireEvent.click(screen.getByTestId('submit-button'))
-      })
-
-      expect(await screen.findByRole('alert')).toHaveTextContent(
-        'Server sedang down',
+        'Email/username atau kata sandi salah.',
       )
     })
   })

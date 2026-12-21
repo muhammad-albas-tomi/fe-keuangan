@@ -1,77 +1,70 @@
 import { createStore } from 'zustand/vanilla'
+import type { StoreApi } from 'zustand/vanilla'
 
-import type { UserRole } from '#/types/auth'
+import type { AuthSessionDto } from '#/types/api/auth'
+import type { UserDto } from '#/types/api/user'
 
+/**
+ * - `unknown`: belum dicek sejak aplikasi dibuka (guard akan memanggil refresh).
+ * - `authenticated`: access token di memori valid menurut refresh/login terakhir.
+ * - `anonymous`: tidak ada sesi (refresh ditolak API, atau sudah keluar).
+ * - `offline`: API tidak terjangkau saat refresh. Sesi belum bisa dipastikan.
+ */
+export type SessionStatus =
+  'unknown' | 'authenticated' | 'anonymous' | 'offline'
+
+// D-18: store ini sengaja TIDAK memakai middleware persist. Access token hanya
+// hidup di memori tab dan hilang saat reload; refresh token ada di cookie
+// HttpOnly yang tidak bisa dibaca JS.
 export type AuthStoreState = {
-  is2Fa: boolean
-  isSetupCompleted: boolean
-  tempToken: string | null
   accessToken: string | null
-  refreshToken: string | null
-  userRole: UserRole | null
-  userRegionId: number | null
+  /** Epoch ms, dihitung dari `expiresIn`. FE tidak men-decode JWT (§2.1). */
+  expiresAt: number | null
+  user: UserDto | null
+  status: SessionStatus
 }
 
 export type AuthStoreActions = {
-  setAccessToken: (token: string | null) => void
-  clearAccessToken: () => void
-  setRefreshToken: (token: string | null) => void
-  clearRefreshToken: () => void
-  clearAll: () => void
-  setTwoFactorEnabled: (enabled: boolean) => void
-  setIsSetupCompleted: (completed: boolean) => void
+  setSession: (session: AuthSessionDto, now?: number) => void
+  /** Kosongkan token dan pengguna. */
+  clear: (status: 'anonymous' | 'offline') => void
+  /** Refresh gagal karena jaringan: token dibuang, `user` dipertahankan. */
+  markOffline: () => void
 }
 
 export type AuthStore = AuthStoreState & AuthStoreActions
 
+export type AuthStoreApi = StoreApi<AuthStore>
+
 export const defaultInitState: AuthStoreState = {
   accessToken: null,
-  refreshToken: null,
-  is2Fa: false,
-  isSetupCompleted: false,
-  tempToken: null,
-  userRole: null,
-  userRegionId: null,
+  expiresAt: null,
+  user: null,
+  status: 'unknown',
 }
 
 export const createAuthStore = (
   initState: AuthStoreState = defaultInitState,
-) => {
-  return createStore<AuthStore>()((set) => ({
+): AuthStoreApi =>
+  createStore<AuthStore>()((set) => ({
     ...initState,
 
-    setAccessToken: (token: string | null) => {
-      set(() => ({ accessToken: token }))
+    setSession: (session, now = Date.now()) => {
+      set({
+        accessToken: session.accessToken,
+        expiresAt: now + session.expiresIn * 1000,
+        user: session.user,
+        status: 'authenticated',
+      })
     },
 
-    clearAccessToken: () => {
-      set(() => ({ accessToken: null }))
+    clear: (status) => {
+      set({ accessToken: null, expiresAt: null, user: null, status })
     },
 
-    setRefreshToken: (token: string | null) => {
-      set(() => ({ refreshToken: token }))
-    },
-
-    clearRefreshToken: () => {
-      set(() => ({ refreshToken: null }))
-    },
-
-    clearAll: () => {
-      set(() => ({
-        accessToken: null,
-        refreshToken: null,
-        is2Fa: false,
-      }))
-    },
-
-    setTwoFactorEnabled: (enabled: boolean) => {
-      set(() => ({ is2Fa: enabled }))
-    },
-
-    setIsSetupCompleted: (completed: boolean) => {
-      set(() => ({ isSetupCompleted: completed }))
+    markOffline: () => {
+      set({ accessToken: null, expiresAt: null, status: 'offline' })
     },
   }))
-}
 
 export const authStore = createAuthStore()

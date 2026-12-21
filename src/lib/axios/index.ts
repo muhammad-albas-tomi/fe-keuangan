@@ -1,174 +1,85 @@
-import type { AxiosError, InternalAxiosRequestConfig } from 'axios'
 import axios from 'axios'
+import type { AxiosError, InternalAxiosRequestConfig } from 'axios'
 
 import { env } from '#/config/env'
-import { ApiError } from '#/lib/errors/api-error'
-import { getQueryClient } from '#/lib/query'
+import { refreshSession } from '#/lib/auth'
 import { authStore } from '#/lib/auth/store'
-import { decodeJWT } from '#/lib/auth/jwt'
-import type { UserRole } from '#/types/auth'
-import { refreshTokenAction, signOutAction, updateSession } from '#/lib/auth'
+import { ApiError } from '#/lib/errors/api-error'
 
 type RetriableRequestConfig = InternalAxiosRequestConfig & {
   _retry?: boolean
 }
 
-export const instance = axios.create()
-
+/** Klien API ber-Bearer. Endpoint `/auth/*` memakai `authHttp` (`#/lib/auth`). */
 export const api = axios.create({
   baseURL: env.API_URL,
 })
 
-let isRefreshing = false
-let failedQueue: Array<{
-  resolve: (value?: unknown) => void
-  reject: (reason?: unknown) => void
-}> = []
+export type SignInTarget = { redirect?: string; offline?: 1 }
 
-const processQueue = (
-  error: AxiosError | null,
-  token: string | null = null,
-) => {
-  failedQueue.forEach((prom) => {
-    if (error) {
-      prom.reject(error)
-    } else {
-      prom.resolve(token)
-    }
-  })
+export function signInHref(target: SignInTarget) {
+  const params = new URLSearchParams()
 
-  failedQueue = []
+  if (target.redirect) params.set('redirect', target.redirect)
+  if (target.offline) params.set('offline', String(target.offline))
+
+  const query = params.toString()
+
+  return query ? `/sign-in?${query}` : '/sign-in'
 }
 
-function extractUserDataFromToken(accessToken: string | null): {
-  userRole: UserRole | null
-  userRegionId: number | null
-} {
-  const jwtPayload = accessToken ? decodeJWT(accessToken) : null
-
-  return {
-    userRole: jwtPayload?.role ?? null,
-    userRegionId: jwtPayload?.regionId ?? null,
-  }
+export const navigation = {
+  // Muat ulang dokumen: state memori lama ikut terbuang.
+  toSignIn(target: SignInTarget) {
+    window.location.assign(signInHref(target))
+  },
 }
 
 api.interceptors.request.use((config) => {
-  const authToken = authStore.getState().accessToken
-  const headers = config.headers
+  const { accessToken } = authStore.getState()
 
-  if (authToken) {
-    headers['Authorization'] = `Bearer ${authToken}`
+  if (accessToken) {
+    config.headers.Authorization = `Bearer ${accessToken}`
   }
 
-  return {
-    ...config,
-    headers,
-  }
+  return config
 })
 
-api.interceptors.response.use(
-  (response) => response,
-  (error) => {
-    const originalRequest = error.config as RetriableRequestConfig
+api.interceptors.response.use(undefined, async (error: AxiosError) => {
+  const config = error.config as RetriableRequestConfig | undefined
 
-    if (error.response?.status === 401 && !originalRequest._retry) {
-      if (isRefreshing) {
-        return new Promise(function (resolve, reject) {
-          failedQueue.push({ resolve, reject })
-        })
-          .then((token) => {
-            originalRequest.headers['Authorization'] = 'Bearer ' + token
+  if (error.response?.status !== 401 || !config || config._retry) {
+    throw ApiError.fromAxiosError(error)
+  }
 
-            return api(originalRequest)
-          })
-          .catch((err) => {
-            return Promise.reject(err)
-          })
-      }
+  config._retry = true
 
-      originalRequest._retry = true
-      isRefreshing = true
+  // Token sudah diganti refresh lain sejak request ini dikirim: cukup ulangi.
+  const { accessToken } = authStore.getState()
 
-      return new Promise(function (resolve, reject) {
-        const refreshToken = authStore.getState().refreshToken
+  if (accessToken && config.headers.Authorization !== `Bearer ${accessToken}`) {
+    return api(config)
+  }
 
-        if (!refreshToken) {
-          const noTokenError = new Error(
-            'No refresh token available',
-          ) as Partial<AxiosError>
+  // Single-flight: 401 bersamaan menunggu satu refresh yang sama.
+  const result = await refreshSession()
 
-          noTokenError.isAxiosError = true
-          noTokenError.config = originalRequest
-          processQueue(noTokenError as AxiosError, null)
-          reject(noTokenError)
-          handleLogout()
-          isRefreshing = false
+  if (result === 'authenticated') {
+    return api(config)
+  }
 
-          return
-        }
+  // Store kosong → cache query ikut dikosongkan (`#/lib/query`).
+  authStore.getState().clear(result)
+  navigation.toSignIn(
+    result === 'offline'
+      ? { offline: 1 }
+      : {
+          redirect:
+            window.location.pathname +
+            window.location.search +
+            window.location.hash,
+        },
+  )
 
-        refreshTokenAction()
-          .then(async (response) => {
-            if (response.data === null) {
-              const message = Array.isArray(response.message)
-                ? response.message.join('. ')
-                : response.message
-
-              throw new Error(
-                message || 'Terjadi kesalahan saat refresh token.',
-              )
-            }
-
-            authStore.getState().setAccessToken(response.data.accessToken)
-            authStore.getState().setRefreshToken(response.data.refreshToken)
-
-            await updateSession({
-              is2Fa: response.data.is2Fa,
-              tempToken: response.data.tempToken,
-              isSetupCompleted: response.data.isSetupCompleted,
-              accessToken: response.data.accessToken,
-              refreshToken: response.data.refreshToken,
-              ...extractUserDataFromToken(response.data.accessToken),
-            })
-
-            const authorization = `Bearer ${response.data.accessToken}`
-
-            api.defaults.headers.common['Authorization'] = authorization
-            originalRequest.headers['Authorization'] = authorization
-            processQueue(null, response.data.accessToken)
-            resolve(api(originalRequest))
-          })
-          .catch((err) => {
-            processQueue(err, null)
-            reject(err)
-            handleLogout()
-          })
-          .finally(() => {
-            isRefreshing = false
-          })
-      })
-    }
-
-    const apiError = ApiError.fromAxiosError(error as AxiosError)
-
-    return Promise.reject(apiError)
-  },
-)
-
-export const navigation = {
-  toSignIn() {
-    window.location.assign('/sign-in')
-  },
-}
-
-export async function handleLogout() {
-  await signOutAction()
-
-  authStore.getState().clearAll()
-
-  const queryClient = getQueryClient()
-
-  queryClient.clear()
-
-  navigation.toSignIn()
-}
+  throw ApiError.fromAxiosError(error)
+})
