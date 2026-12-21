@@ -40,6 +40,18 @@ jest.mock('#/lib/accounts/queries', () => ({
 jest.mock('#/lib/categories/queries', () => ({
   useCategories: () => mockUseCategories(),
 }))
+// Beranda: angka batas harian dan gerbang onboarding diuji di test/routes/home.
+const mockUseDailyLimit = jest.fn()
+
+jest.mock('#/lib/daily-limit/use-daily-limit', () => ({
+  useDailyLimit: () => mockUseDailyLimit(),
+}))
+jest.mock('#/lib/budgets/queries', () => ({
+  useBudget: () => ({ data: undefined }),
+}))
+jest.mock('#/lib/transactions/queries', () => ({
+  useTransactionsView: () => ({ isPending: true, data: undefined }),
+}))
 jest.mock('#/lib/profile/api', () => ({
   ...jest.requireActual<object>('#/lib/profile/api'),
   fetchProfile: () => Promise.resolve(makeUser()),
@@ -137,6 +149,15 @@ describe('routes', () => {
     mockRefreshSession.mockReset()
     accountsLoaded([])
     categoriesLoaded([])
+    mockUseDailyLimit.mockReturnValue({
+      today: '2026-12-21',
+      budget: null,
+      view: null,
+      spending: { spentBeforeToday: 0, spentToday: 0 },
+      isPending: false,
+      isError: false,
+      refetch: jest.fn(),
+    })
   })
 
   describe('guard (authenticated)', () => {
@@ -295,7 +316,13 @@ describe('routes', () => {
       await waitFor(() => {
         expect(screen.getByText(HOME_GREETING)).toBeInTheDocument()
       })
-      expect(router.state.location.href).toBe('/?aksi=catat')
+      // Tujuan `?aksi=catat` membuka form catat, lalu param dihapus dari URL.
+      expect(
+        await screen.findByRole('dialog', { name: 'Catat transaksi' }),
+      ).toBeVisible()
+      await waitFor(() => {
+        expect(router.state.location.href).toBe('/')
+      })
     })
 
     it.each(['//evil.example', '/\\evil.example', 'https://evil.example'])(
@@ -396,50 +423,6 @@ describe('routes', () => {
       setStatus('authenticated')
     })
 
-    it('ringkasan: total saldo akun aktif, jumlah kategori, aksi cepat', async () => {
-      accountsLoaded([
-        makeAccount({ id: 'a', balance: 50_000 }),
-        makeAccount({ id: 'b', balance: 2_500_000 }),
-        makeAccount({
-          id: 'c',
-          balance: 900_000,
-          archivedAt: '2026-12-22T03:00:00.000Z',
-        }),
-      ])
-      categoriesLoaded([
-        makeCategory({ id: '1' }),
-        makeCategory({ id: '2' }),
-        makeCategory({ id: '3', kind: 'fixed' }),
-        makeCategory({
-          id: '4',
-          archivedAt: '2026-12-22T03:00:00.000Z',
-        }),
-      ])
-
-      const router = await renderAt('/')
-
-      expect(await screen.findByText('Rp 2.550.000')).toBeVisible()
-      expect(screen.getByText('2 akun aktif')).toBeVisible()
-      expect(
-        screen.getByText('Fleksibel').nextElementSibling,
-      ).toHaveTextContent('2')
-      expect(screen.getByText('Tetap').nextElementSibling).toHaveTextContent(
-        '1',
-      )
-
-      const actions = screen.getByRole('navigation', { name: 'Aksi cepat' })
-
-      await act(async () => {
-        fireEvent.click(
-          within(actions).getByRole('link', { name: 'Kelola kategori' }),
-        )
-      })
-
-      await waitFor(() => {
-        expect(router.state.location.pathname).toBe('/categories')
-      })
-    })
-
     it('tanpa akun aktif: ajakan menambah akun pertama', async () => {
       accountsLoaded([makeAccount({ archivedAt: '2026-12-22T03:00:00.000Z' })])
 
@@ -484,17 +467,6 @@ describe('routes', () => {
 
       expect(screen.getByText('Saldo belum bisa dimuat')).toBeVisible()
       expect(refetch).toHaveBeenCalledTimes(1)
-    })
-
-    it('tanpa angka anggaran palsu', async () => {
-      await renderAt('/')
-
-      await screen.findByText(HOME_GREETING)
-
-      expect(screen.queryByText(/Batas harian: Rp/)).not.toBeInTheDocument()
-      expect(
-        screen.getByText(/Batas harian tampil di sini setelah anggaran/),
-      ).toBeVisible()
     })
   })
 

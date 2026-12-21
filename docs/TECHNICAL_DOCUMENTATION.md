@@ -128,7 +128,7 @@ Tidak ada gerbang kunci di aplikasi (D-26); data lokal dan access token di memor
   - `public/apple-touch-icon-180x180.png` (latar penuh tanpa transparansi, untuk iOS)
   - `public/favicon.svg`
   - `public/icons/shortcut-catat-96.png` (ikon shortcut)
-- **Shortcut (F05-7):** `{ name: 'Catat pengeluaran', short_name: 'Catat', url: '/?aksi=catat' }`. Beranda belum membaca `?aksi=catat` di Sprint 1. Pembukaan form pencatatan dari parameter ini dikerjakan bersama F05 (S2).
+- **Shortcut (F05-7):** `{ name: 'Catat pengeluaran', short_name: 'Catat', url: '/?aksi=catat' }`. Beranda membuka form catat dari `?aksi=catat` (§7.5), juga saat offline.
 - **`index.html`:** `lang="id"`, judul "Batas Harian", `viewport-fit=cover` (mengaktifkan `env(safe-area-inset-*)` di `AppShell`), `theme-color`, `apple-touch-icon`, serta meta `apple-mobile-web-app-*` dan `mobile-web-app-capable`.
 - Banner "pasang aplikasi" ditunda ke S4 bersama F10.
 
@@ -393,15 +393,36 @@ Mengubah atau menghapus baris menutup catatan `conflict`/`rejected` miliknya (pe
 - Kirim ganda dicegah dengan ref (`submittingRef`), bukan hanya state, karena dua event submit dalam satu tick belum melihat state baru. Tombol memakai `loading` (`aria-busy`) dan tetap terkunci sampai navigasi.
 - `PasswordField` (TextField + tombol tampil/sembunyikan sandi, `aria-pressed`, target sentuh 44 px). Tes: `test/routes/auth`; `data-testid` `identifier-input`, `password-input`, `submit-button` dipakai tes rute dan dipertahankan.
 
-### 7.5 Beranda (`/`, `src/routes/(authenticated)/-components/home-page.tsx`)
+### 7.5 Beranda (`/`, `src/routes/(authenticated)/-components/`)
 
-- Beranda Sprint 1 **tanpa angka anggaran**: engine batas harian dipakai di Sprint 2. Isi, dari atas:
-  - Sapaan dengan nama pengguna (store sesi).
-  - **Total saldo** akun aktif + jumlah akun aktif (`BigNumber`, `formatRupiah`), dari `useAccounts()`. Tanpa akun aktif: `EmptyState` "Mulai dari akun pertamamu" dengan tautan ke `/accounts`. Data dari cache perangkat (offline) diberi catatan. Gagal memuat: pesan dengan tombol "Coba lagi".
-  - **Kategori aktif**: jumlah fleksibel dan tetap, dari `useCategories()` (kategori diarsipkan tidak dihitung).
-  - Dua tautan aksi cepat: Kelola akun, Kelola kategori.
-  - Satu kalimat bahwa batas harian tampil setelah anggaran bulanan tersedia.
-- Beranda tidak punya kueri sendiri: memakai hook akun dan kategori yang sama dengan layarnya (cache query dibagi, jadi berpindah layar tidak menambah request bila data masih segar). Parameter `?aksi=catat` dari shortcut PWA (§4.2) belum dibaca; F05 (S2).
+Inti produk (PRD §8): **B_h hari ini adalah angka terbesar di layar**, berwarna status, dan mencatat transaksi cukup satu ketukan dari sini.
+
+- **Urutan layar:** sapaan (`h1` "Halo, {nama}") → kartu batas harian → total saldo → tombol **Catat** mengambang. Kartu "kategori aktif" dan tautan aksi cepat Sprint 1 dihapus; Akun dan Kategori dibuka dari navigasi (D-37) dan dari tautan "Kelola akun" di kartu saldo.
+- **Kartu batas harian** (`daily-limit-card.tsx`), dari `useDailyLimit()` (§7.5.1):
+  - `Rp` kecil + B_h besar (`font-light`, mengecil menurut panjang angka) berwarna status D-02: hijau = `good` "Aman", kuning = `warn` "Waspada", merah = `bad` "Melewati batas". Warna lewat `STATUS_STYLE` (`components/budget/status.ts`) dan `StatusBadge`; teks kuning memakai `warn-ink` (kontras).
+  - Batang tipis terpakai/B_h (dekoratif, `aria-hidden`); di bawahnya "Terpakai hari ini" dan "Sisa hari ini" (negatif menjadi "Lewat batas" berwarna `danger`), lalu "Sisa dana periode … , N hari lagi".
+  - `projected` (periode berjalan belum ada di server): lencana "Perkiraan" dan kalimat penjelas. B_h 0 (dana fleksibel habis) mendapat kalimat tersendiri.
+  - **Tanpa pemasukan** (`budget` null atau `income` null, F02-4): kartu "Isi pemasukan untuk melihat batas harian" dengan tombol "Lanjutkan penyiapan" → `/onboarding`. Pencatatan tetap bisa.
+  - Memuat: kerangka berdenyut (`role="status"`). Gagal (anggaran, kategori, atau riwayat belum pernah termuat): "Batas harian belum bisa dimuat" + "Coba lagi".
+- **Total saldo** (`balance-summary.tsx`): saldo awal + transaksi lokal per akun aktif lewat `accountBalances` (cermin + antrean), jadi berubah seketika setelah mencatat dan tetap benar offline. Selama riwayat belum terbaca, saldo server (`account.balance`) dipakai. Tanpa akun aktif: ajakan "Tambah akun pertama". Data akun dari cache diberi catatan.
+- **Riwayat belum lengkap:** `useHistoryReady()` membaca kv `sync.transactions.initialPulled`. Selama `false` (perangkat baru, tarikan pertama belum selesai) Beranda menampilkan catatan bahwa saldo dan batas harian masih bisa berubah, karena keduanya dihitung dari riwayat lokal.
+- **Catat (F05-3):** tombol pill hijau tua "Catat" (`aria-label` "Catat transaksi") menempel di atas navigasi bawah (`sticky`, mengikuti safe area) dan membuka `RecordSheet`: `Sheet` berisi `TransactionForm` (§7.9).
+  - Akun dan kategori dari `useAccounts`/`useCategories` (cache perangkat saat offline); `lastUsedAccountId`/`lastUsedCategoryId` dari `findLastUsed` (waktu dibuat terbaru; transfer, penyesuaian, dan yang terhapus diabaikan).
+  - Simpan = `recordTransaction(input)` (§4.10): hanya menulis ke outbox lalu menutup sheet, tanpa menunggu jaringan. Gagal menulis → pesan di form. Tanpa akun aktif, sheet menjelaskan dan menautkan ke `/accounts`.
+  - Sheet hanya dirender saat terbuka, jadi isian dan pesan galat bersih di setiap pembukaan.
+  - **Jumlah ketukan:** setelah nominal, kategori (1) + Simpan (2). Dengan pintasan 5rb–50rb, total 3 ketukan dari Beranda terbuka. Dicek di `test/routes/home`.
+- **`?aksi=catat` (F05-7):** `validateSearch` menerima hanya `aksi: 'catat'` (nilai lain dibuang). Beranda membuka sheet lalu `navigate({ to: '/', search: {}, replace: true })` supaya muat ulang atau tombol kembali tidak membukanya lagi. Berfungsi dari shortcut PWA (§4.2), juga offline karena hanya membaca penyimpanan lokal. Tujuan `/?aksi=catat` setelah login tetap dihormati (guard menyimpannya di `redirect`).
+- **Onboarding otomatis sekali (D-33, K-7a):** `useAutoOpenOnboarding` mengalihkan (`replace`) ke `/onboarding` bila **online**, anggaran berasal dari **server** dan `null` (belum pernah ada), serta kv `onboarding.dismissed` belum `true`. Penanda sesi tab (`sessionStorage` `batas-harian:onboarding-auto-opened`) menjaga "sekali": kembali dari onboarding tanpa menyelesaikannya tidak melempar lagi. Form catat yang sedang dibuka (mis. dari shortcut) menghabiskan jatah itu tanpa mengalihkan. Anggaran dari cache tidak memicu (onboarding online-saja, A-14). Rute dipanggil lewat `navigate({ href: '/onboarding' })`, bukan `to`, karena rute itu baru masuk `routeTree.gen.ts` saat integrasi (G4).
+
+#### 7.5.1 `useDailyLimit()` (`src/lib/daily-limit/`)
+
+- Menggabungkan `useBudget` (FE-5), `useCategories`, `useTransactionsView` (cermin + overlay, §4.10), dan target utama; zona waktu dan `periodStartDay` dari sesi (`authStore.user`, tersimpan di cache perangkat untuk buka offline). Mengembalikan `{ today, budget, view, spending, isPending, isError, refetch }`:
+  - `period = resolveBudgetPeriod(...)`; `spending = flexibleSpending(rows, categories, { periodStart: period.start, today })`; `view = computeDailyLimitView(...)` (§5.1). Dihitung ulang setiap anggaran, target, atau transaksi berubah, termasuk transaksi yang masih di antrean.
+  - **Target** (`['goals']`, kunci query yang sama dengan `useGoals`) selalu diambil saat online agar cache perangkat terisi, tetapi hanya dipakai bila periode perlu diproyeksikan (`projected`): `S` dihitung ulang dari target utama (K-6). Dalam periode berjalan `F` = `budget.flexibleFund` terkunci. Proyeksi offline tanpa target di cache (galat) dihitung tanpa target; angkanya tetap berlabel "Perkiraan".
+  - **Periode habis sementara data anggaran lama:** bila `projected` dan online, anggaran diambil ulang (server membuat periode baru dengan menyalin periode terakhir, F02-5); hasilnya menggantikan proyeksi.
+  - `isError` hanya bila kueri belum pernah punya data (gagal ambil ulang dengan data lama bukan galat tampilan).
+- **Tengah malam:** `useToday(timeZone)` (`today.ts`) menghitung tanggal lokal lewat `toLocalDate` engine dan memasang `setTimeout` sampai tengah malam lokal berikutnya (`msUntilNextLocalDay`, hari dianggap 24 jam; zona Indonesia tanpa DST). Saat timer berbunyi tanggal dihitung ulang dan timer dipasang lagi. `visibilitychange` ke `visible` juga menghitung ulang, karena peramban menahan timer di tab latar atau saat perangkat tidur. Efeknya: N berkurang, `s` hari kemarin menjadi `U_prev`, B_h dihitung ulang tanpa memuat ulang halaman.
+- **Tes:** `test/lib/daily-limit` (tanggal lokal per zona, timer tengah malam dengan fake timers, kombinasi sumber data, proyeksi, galat) dan `test/routes/home` (Beranda utuh dengan IndexedDB palsu dan API yang selalu gagal: simpan offline mengubah sisa, status, dan saldo seketika; `?aksi=catat`; kartu tanpa pemasukan; perkiraan; onboarding otomatis).
 
 ### 7.6 Layar akun / dompet (`/accounts`, F04)
 
@@ -472,7 +493,7 @@ kosong pun cukup 3 ketukan (pintasan, kategori, Simpan).
   Tanggal (default `today`, batas sampai besok dan sejak 2000-01-01) dan catatan (≤ 200, di-trim,
   kosong → `null`) dilipat di "Detail"; bagian itu membuka sendiri bila galatnya ada di dalamnya.
   `occurredAt` = waktu perangkat saat Simpan, ISO 8601 ber-offset perangkat
-  (`toOffsetISOString`); saat mengubah transaksi (`initial`) `occurredAt` asli dipertahankan.
+  (`toOffsetIso` dari `lib/transactions/time`); saat mengubah transaksi (`initial`) `occurredAt` asli dipertahankan.
 
 Kirim ganda dicegah dengan ref (pola S1) dan form terkunci sampai promise `onSubmit` selesai.
 Kontrak untuk pemanggil: `onSubmit` tidak boleh melempar (tangani galatnya sendiri, tampilkan
