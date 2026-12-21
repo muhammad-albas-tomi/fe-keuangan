@@ -4,23 +4,14 @@ export const Route = createFileRoute('/(authenticated)/')({
   component: Home,
 })
 
+// Empty state sampai anggaran bulanan (F02) tersedia di Sprint 2.
 function Home() {
   return (
-    <div className="p-8">
-      <p>
-        Lorem ipsum dolor sit amet consectetur adipisicing elit. Sint saepe
-        explicabo omnis ipsum blanditiis porro, a iusto nobis voluptatibus,
-        deleniti temporibus sapiente quasi? Voluptatum id consequuntur
-        excepturi, nostrum dolor unde!
+    <section className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
+      <h1 className="text-xl font-semibold">Beranda</h1>
+      <p className="text-slate-600">
+        Batas harian tampil setelah anggaran bulanan diisi.
       </p>
-
-      <button
-        onClick={() => {
-          throw new Error('oops!')
-        }}
-      >
-        Click Me
-      </button>
-    </div>
+    </section>
   )
 }
