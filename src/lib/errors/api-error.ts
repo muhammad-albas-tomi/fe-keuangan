@@ -3,6 +3,7 @@ import type { AxiosError } from 'axios'
 import type { ErrorResponse } from '#/types/response'
 
 import { getMessageByCode } from './map'
+import type { ErrorCode } from './map'
 
 export class ApiError extends Error {
   public readonly type: string
@@ -12,6 +13,7 @@ export class ApiError extends Error {
     code: string | null
   }>
   public readonly timestamp: string
+  public readonly path?: string
   public readonly status?: number
   public readonly originalError?: AxiosError
 
@@ -29,6 +31,7 @@ export class ApiError extends Error {
     this.type = errorResponse.type
     this.errors = errorResponse.errors
     this.timestamp = errorResponse.timestamp
+    this.path = errorResponse.path
     this.status = status
     this.originalError = originalError
   }
@@ -78,7 +81,7 @@ export class ApiError extends Error {
     return this.errors.map((error) => error.code).filter(Boolean)
   }
 
-  hasErrorCode(code: string) {
+  hasErrorCode(code: ErrorCode) {
     return this.getErrorCodes().includes(code)
   }
 
@@ -104,11 +107,15 @@ export class ApiError extends Error {
   }
 
   isValidationError() {
-    return this.type === 'validation_error'
+    return this.type === 'validationError'
   }
 
   isAuthenticationError() {
-    return this.type === 'unauthorized' || this.status === 401
+    return this.status === 401
+  }
+
+  isConflict() {
+    return this.status === 409
   }
 
   isServerError() {

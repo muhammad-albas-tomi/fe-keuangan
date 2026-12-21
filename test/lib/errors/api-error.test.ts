@@ -5,12 +5,12 @@ function makeErrorResponse(
   overrides: Partial<ErrorResponse> = {},
 ): ErrorResponse {
   return {
-    type: 'validation_error',
+    type: 'validationError',
     errors: [
       {
         attr: 'email',
         detail: 'Format email tidak valid.',
-        code: 'INVALID_EMAIL',
+        code: 'isEmail',
       },
       {
         attr: 'password',
@@ -20,7 +20,7 @@ function makeErrorResponse(
       {
         attr: null,
         detail: 'Kredensial tidak valid.',
-        code: 'INVALID_CREDENTIAL',
+        code: 'invalidCredentials',
       },
     ],
     timestamp: '2026-10-24T00:00:00.000Z',
@@ -44,10 +44,23 @@ describe('ApiError', () => {
 
     expect(error.name).toBe('ApiError')
     expect(error.message).toBe('Format email tidak valid.')
-    expect(error.type).toBe('validation_error')
+    expect(error.type).toBe('validationError')
     expect(error.status).toBe(400)
     expect(error.timestamp).toBe(response.timestamp)
+    expect(error.path).toBeUndefined()
     expect(error.errors).toHaveLength(3)
+  })
+
+  it('menyimpan path bila dikirim BE', () => {
+    const error = new ApiError(
+      makeErrorResponse({
+        type: 'clientError',
+        path: 'POST /api/v1/auth/login',
+      }),
+      401,
+    )
+
+    expect(error.path).toBe('POST /api/v1/auth/login')
   })
 
   it('memakai pesan default bila error array kosong', () => {
@@ -58,7 +71,7 @@ describe('ApiError', () => {
 
   describe('fromAxiosError', () => {
     it('mengubah error respons terstruktur menjadi ApiError', () => {
-      const response = makeErrorResponse({ type: 'unauthorized' })
+      const response = makeErrorResponse({ type: 'clientError' })
       const axiosError = makeAxiosError({
         response: { status: 401, data: response },
       })
@@ -67,7 +80,7 @@ describe('ApiError', () => {
 
       expect(error).toBeInstanceOf(ApiError)
       expect(error.status).toBe(401)
-      expect(error.type).toBe('unauthorized')
+      expect(error.type).toBe('clientError')
       expect(error.originalError).toBe(axiosError)
     })
 
@@ -129,12 +142,9 @@ describe('ApiError', () => {
   it('getErrorCodes dan hasErrorCode mengabaikan kode null', () => {
     const error = new ApiError(makeErrorResponse())
 
-    expect(error.getErrorCodes()).toEqual([
-      'INVALID_EMAIL',
-      'INVALID_CREDENTIAL',
-    ])
-    expect(error.hasErrorCode('INVALID_CREDENTIAL')).toBe(true)
-    expect(error.hasErrorCode('TIDAK_ADA')).toBe(false)
+    expect(error.getErrorCodes()).toEqual(['isEmail', 'invalidCredentials'])
+    expect(error.hasErrorCode('invalidCredentials')).toBe(true)
+    expect(error.hasErrorCode('emailTaken')).toBe(false)
   })
 
   it('getFieldErrors mengelompokkan detail per field', () => {
@@ -171,29 +181,40 @@ describe('ApiError', () => {
     expect(error.getFirstError()).toBeNull()
   })
 
-  it('tipe error terklasifikasi', () => {
+  it('tipe error terklasifikasi sesuai kontrak §2.1', () => {
     const validation = new ApiError(
-      makeErrorResponse({ type: 'validation_error' }),
+      makeErrorResponse({ type: 'validationError' }),
+      400,
     )
-    const auth = new ApiError(makeErrorResponse({ type: 'unauthorized' }), 401)
-    const server = new ApiError(makeErrorResponse({ type: 'internal' }), 502)
+    const auth = new ApiError(makeErrorResponse({ type: 'clientError' }), 401)
+    const forbidden = new ApiError(
+      makeErrorResponse({ type: 'clientError' }),
+      403,
+    )
+    const conflict = new ApiError(
+      makeErrorResponse({ type: 'conflictError' }),
+      409,
+    )
+    const server = new ApiError(makeErrorResponse({ type: 'serverError' }), 502)
     const network = new ApiError(makeErrorResponse({ type: 'network_error' }))
 
     expect(validation.isValidationError()).toBe(true)
+    expect(auth.isValidationError()).toBe(false)
     expect(auth.isAuthenticationError()).toBe(true)
+    expect(forbidden.isAuthenticationError()).toBe(false)
+    expect(conflict.isConflict()).toBe(true)
+    expect(validation.isConflict()).toBe(false)
     expect(server.isServerError()).toBe(true)
     expect(network.isNetworkError()).toBe(true)
-    expect(new ApiError(makeErrorResponse()).isServerError()).toBe(false)
-    expect(new ApiError(makeErrorResponse()).isAuthenticationError()).toBe(
-      false,
-    )
+    expect(validation.isServerError()).toBe(false)
+    expect(validation.isAuthenticationError()).toBe(false)
   })
 
   it('getLocalizedMessages memakai map kode dan fallback detail', () => {
     const error = new ApiError(
       makeErrorResponse({
         errors: [
-          { attr: null, detail: null, code: 'INVALID_CREDENTIAL' },
+          { attr: null, detail: null, code: 'usernameTaken' },
           { attr: null, detail: 'Detail mentah.', code: 'KODE_ASING' },
           { attr: null, detail: null, code: null },
         ],
@@ -201,15 +222,37 @@ describe('ApiError', () => {
     )
 
     expect(error.getLocalizedMessages('fallback')).toEqual([
-      'Kredensial tidak valid.',
+      'Username sudah dipakai.',
       'Detail mentah.',
       'fallback',
     ])
     expect(error.getFirstLocalizedMessage('fallback')).toBe(
-      'Kredensial tidak valid.',
+      'Username sudah dipakai.',
     )
     expect(error.getAllLocalizedMessages(' | ', 'fallback')).toBe(
-      'Kredensial tidak valid. | Detail mentah. | fallback',
+      'Username sudah dipakai. | Detail mentah. | fallback',
+    )
+  })
+
+  it('pesan terlokalisasi memakai fallback dan separator bawaan', () => {
+    const error = new ApiError(
+      makeErrorResponse({
+        errors: [
+          { attr: null, detail: null, code: 'KODE_ASING' },
+          { attr: null, detail: null, code: 'tooManyRequests' },
+        ],
+      }),
+    )
+
+    expect(error.getLocalizedMessages()).toEqual([
+      'Terjadi kesalahan yang tidak diketahui.',
+      'Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.',
+    ])
+    expect(error.getFirstLocalizedMessage()).toBe(
+      'Terjadi kesalahan yang tidak diketahui.',
+    )
+    expect(error.getAllLocalizedMessages()).toBe(
+      'Terjadi kesalahan yang tidak diketahui.. Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.',
     )
   })
 

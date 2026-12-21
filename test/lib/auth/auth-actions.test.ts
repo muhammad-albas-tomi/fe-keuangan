@@ -100,7 +100,7 @@ describe('lib/auth actions', () => {
             data: {
               type: 'unauthorized',
               errors: [
-                { attr: null, detail: 'Ups', code: 'INVALID_CREDENTIAL' },
+                { attr: null, detail: 'Ups', code: 'invalidCredentials' },
               ],
               timestamp: '2026-10-24T00:00:00.000Z',
             },
@@ -111,7 +111,7 @@ describe('lib/auth actions', () => {
       const result = await loginAction({ username: 'budi', password: 'x' })
 
       expect(result.ok).toBe(false)
-      expect(result.message).toEqual(['Kredensial tidak valid.'])
+      expect(result.message).toEqual(['Email/username atau kata sandi salah.'])
       expect(result.data).toBeNull()
       expect(mockSetAuthCookie).not.toHaveBeenCalled()
     })
@@ -188,7 +188,7 @@ describe('lib/auth actions', () => {
             data: {
               type: 'unauthorized',
               errors: [
-                { attr: null, detail: null, code: 'INVALID_REFRESH_TOKEN' },
+                { attr: null, detail: null, code: 'refreshTokenInvalid' },
               ],
               timestamp: '2026-10-24T00:00:00.000Z',
             },
@@ -199,9 +199,7 @@ describe('lib/auth actions', () => {
       const result = await refreshTokenAction()
 
       expect(result.ok).toBe(false)
-      expect(result.message).toEqual([
-        'Refresh token tidak valid atau sudah kedaluwarsa.',
-      ])
+      expect(result.message).toEqual(['Sesi berakhir. Silakan masuk lagi.'])
     })
   })
 
