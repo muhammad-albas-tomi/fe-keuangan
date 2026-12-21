@@ -293,7 +293,7 @@ Mengubah atau menghapus baris menutup catatan `conflict`/`rejected` miliknya (pe
 
 - Sumber kanonik: `be-keuangan/src/shared/budget-engine/` (D-07). Salinan FE di `src/shared/budget-engine/` diisi hanya lewat `scripts/sync-engine.sh <fe-keuangan>`. Jangan diedit manual.
 - Berkas: `budget-engine.ts`, `fixtures.json`, `ENGINE_SHA256`.
-- Tes paritas `test/shared/budget-engine/parity.test.ts` menjalankan seluruh kasus fixtures (90 kasus). Fungsi publik engine wajib terdaftar di `ENGINE_FUNCTIONS` pada tes itu (termasuk `periodAfter` dan `periodProgress`) dan punya kasus di fixtures dan mencocokkan sha256 kedua berkas dengan `ENGINE_SHA256`.
+- Tes paritas `test/shared/budget-engine/parity.test.ts` menjalankan seluruh kasus fixtures (90 kasus) dan mencocokkan sha256 kedua berkas dengan `ENGINE_SHA256`. Fungsi publik engine wajib terdaftar di `ENGINE_FUNCTIONS` pada tes itu (termasuk `periodAfter` dan `periodProgress`) dan punya kasus di fixtures.
 - ESLint mengabaikan `src/shared/budget-engine/**`. `.gitattributes` memberi `-text` pada direktori ini agar byte tidak diubah.
 
 ### 5.1 Data anggaran dan target (`src/lib/budgets`, `src/lib/goals`)
@@ -487,6 +487,37 @@ Validasi sisi klien (§3.6): nominal wajib, akun wajib, kategori wajib untuk pen
 valid `YYYY-MM-DD` dan ≤ hari ini + 1 (`occurredOnInFuture` di server), catatan ≤ 200.
 
 Tes: `pnpm test -- test/components/transactions test/components/ui`.
+
+### 7.10 Komponen form anggaran dan target (`src/components/budget/`)
+
+Semua presentasional dan terkontrol: data masuk lewat props, perubahan keluar lewat
+callback, tanpa query/mutasi. Halaman (FE-9 onboarding, FE-10 target) yang memegang state,
+menyimpan, dan memetakan error server per `attr` ke prop `errors`.
+
+| Modul               | Fungsi                                                                                                                                                                                                                                        |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `IncomeForm`        | Isian pemasukan P (`income: number \| null`).                                                                                                                                                                                                 |
+| `FixedItemsEditor`  | Tagihan tetap. Saran = kategori `fixed` aktif (D-23) yang dicentang; nominal per butir, tagihan bebas (`categoryId: null`, A-26), `dueDay` 1–31 opsional, total T berjalan. Maks 50 butir. State memuat/gagal/kosong untuk saran.             |
+| `GoalForm`          | Jenis (tabungan/batas belanja), nama, X, terkumpul, tenggat (`<input type="date">`, `min` = hari ini), serta pratinjau "Perlu menabung Rp … / bulan" dan penolakan BR-5 "Maksimal Rp … per bulan". `lockType` untuk mengubah target yang ada. |
+| `BudgetSummaryCard` | B_h dan F sebagai angka besar, rincian P − T − S, warna status D-02 (hijau/kuning/merah), label "Perkiraan" (`projected`), state memuat dan "belum ada pemasukan".                                                                            |
+| `NominalField`      | `RupiahInput` yang menjelaskan ketikan ditolak (koma, huruf, terlalu besar).                                                                                                                                                                  |
+
+Fungsi murni di folder yang sama (diekspor lewat `index.ts`):
+
+- `validateFixedItems(drafts)` → `FixedItemInput[]` + total, atau error per baris (`byKey`) / umum (`form`).
+  `toFixedItemDrafts(dto[])`, `toggleSuggestion`, `fixedSuggestions`, `newFixedItemDraft`, `sumFixedItems`.
+- `previewGoal(values, context)` memakai engine `savingsNeed` + `flexibleFund` (tidak pernah melempar;
+  `null` bila isian belum cukup). BR-5 dilewati bila `income` null (A-20).
+- `validateGoalForm(values, context)` → `GoalCreateInput` atau `GoalFormErrors`
+  (`name`, `targetAmount`, `savedAmount`, `deadline`, `form`). Memblokir target yang ditolak BR-5
+  dan tenggat sebelum `today`.
+
+`context` pratinjau: `{ income, fixedTotal, today, periodStartDay }`. `today` dikirim dari luar
+(engine tanpa jam sistem), dihitung dari zona waktu sesi.
+
+Catatan kontrak: BE memformat error validasi bersarang `fixedItems` dengan `attr = "fixedItems"`
+saja (tanpa indeks), jadi error server untuk daftar tagihan masuk ke `errors.form`; error per baris
+hanya berasal dari validasi klien.
 
 ## 8. Verifikasi manual terhadap API nyata
 
