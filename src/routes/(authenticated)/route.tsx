@@ -5,9 +5,11 @@ import { refreshSession } from '#/lib/auth'
 import { openOffline } from '#/lib/auth/offline'
 import { useSessionRecovery } from '#/lib/auth/recovery'
 import { authStore } from '#/lib/auth/store'
+import { useTransactionSync } from '#/lib/sync/use-transaction-sync'
 
 function AuthenticatedLayout() {
   useSessionRecovery()
+  useTransactionSync()
 
   return <AppShell />
 }
