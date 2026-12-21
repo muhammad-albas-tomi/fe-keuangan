@@ -67,6 +67,22 @@ describe('useIdleLock', () => {
     },
   )
 
+  it('jam dinding mundur tidak menunda kunci 60 detik', () => {
+    open()
+    renderHook(() => useIdleLock(IDLE_LOCK_MS))
+
+    advance(IDLE_LOCK_MS - 1_000)
+    // Pengguna/NTP memundurkan jam dinding satu jam.
+    const wallNow = Date.now()
+    const dateNow = jest.spyOn(Date, 'now').mockReturnValue(wallNow - 3_600_000)
+
+    advance(1_000)
+
+    expect(lockStore.getState().locked).toBe(true)
+
+    dateNow.mockRestore()
+  })
+
   it('scroll di dalam elemen (tidak menggelembung) tetap dihitung', () => {
     open()
     renderHook(() => useIdleLock(IDLE_LOCK_MS))
