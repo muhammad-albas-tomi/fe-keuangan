@@ -1,6 +1,16 @@
+import './../db/structured-clone'
+import 'fake-indexeddb/auto'
+import { deleteDB } from 'idb'
+
 import type * as AuthModule from '#/lib/auth'
 import type * as AuthStoreModule from '#/lib/auth/store'
 import type * as QueryModule from '#/lib/query'
+
+import { closeDb } from '#/lib/db/database'
+import { OWNER_KEY, ensureOwner, getCachedSessionUser } from '#/lib/db/owner'
+import { DB_NAME } from '#/lib/db/schema'
+import { getAll, kvGet, put } from '#/lib/db/stores'
+import type { AccountDto } from '#/types/api/account'
 
 import { makeSession, ok } from './fixtures'
 
@@ -106,9 +116,11 @@ describe('lib/auth lintas tab', () => {
     })
   })
 
-  afterEach(() => {
+  afterEach(async () => {
     Reflect.deleteProperty(globalThis, 'BroadcastChannel')
     Reflect.deleteProperty(navigator, 'locks')
+    await closeDb()
+    await deleteDB(DB_NAME)
   })
 
   it('refresh serentak di dua tab hanya memanggil API sekali', async () => {
@@ -169,11 +181,18 @@ describe('lib/auth lintas tab', () => {
     })
     expect(tabB.query.getQueryClient().getQueryCache().getAll()).toHaveLength(0)
 
-    // Refresh tab B yang menunggu lock memakai hasil logout, bukan API.
+    // Refresh tab B yang antre di belakang login tab A memakai hasil login
+    // itu (lewat kanal), bukan API.
+    tabA.auth.authHttp.defaults.adapter = async (config) =>
+      ok(config, { data: makeSession('login-lagi') })
+
+    const login = tabA.auth.loginAction({ identifier: 'budi', password: 'x' })
     const pending = tabB.auth.refreshSession()
-    await tabA.auth.establishSession(makeSession('login-lagi'))
+
+    await expect(login).resolves.toMatchObject({ ok: true })
     await expect(pending).resolves.toBe('authenticated')
     expect(refreshCalls).toBe(1)
+    expect(tabB.store.authStore.getState().accessToken).toBe('login-lagi')
   })
 
   it('perubahan profil di satu tab dibagikan tanpa memutar versi sesi', async () => {
@@ -197,6 +216,61 @@ describe('lib/auth lintas tab', () => {
     // Pesan profil bukan sesi baru: refresh tab B tetap memanggil API.
     await tabB.auth.refreshSession()
     expect(refreshCalls).toBe(1)
+  })
+
+  it('login serentak dua pengguna berbeda: bergiliran, pemilik DB = pemegang lock terakhir, semua tab ikut', async () => {
+    const account: AccountDto = {
+      id: 'acc-x',
+      name: 'Dompet X',
+      type: 'cash',
+      icon: 'wallet',
+      openingBalance: 1,
+      balance: 1,
+      archivedAt: null,
+      createdAt: '2026-12-21T03:00:00.000Z',
+      updatedAt: '2026-12-21T03:00:00.000Z',
+    }
+
+    // Perangkat masih menyimpan data pengguna x.
+    await ensureOwner('user-x')
+    await put('accounts', account)
+
+    const tabA = await openTab()
+    const tabB = await openTab()
+    const order: Array<string> = []
+
+    for (const [tab, userId] of [
+      [tabA, 'user-x2'],
+      [tabB, 'user-y'],
+    ] as const) {
+      tab.auth.authHttp.defaults.adapter = async (config) => {
+        order.push(`post:${userId}`)
+
+        return ok(config, { data: makeSession(`t-${userId}`, { id: userId }) })
+      }
+    }
+
+    const results = await Promise.all([
+      tabA.auth.loginAction({ identifier: 'x2', password: 'p' }),
+      tabB.auth.loginAction({ identifier: 'y', password: 'p' }),
+    ])
+    // Biarkan microtask pengiriman pesan kanal selesai.
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(results.map((result) => result.ok)).toEqual([true, true])
+    expect(locks.names).toEqual([
+      tabA.auth.AUTH_LOCK_NAME,
+      tabA.auth.AUTH_LOCK_NAME,
+    ])
+    // Giliran terakhir (tab B, user-y) menjadi pemilik dan datanya bersih.
+    expect(order).toEqual(['post:user-x2', 'post:user-y'])
+    expect(await kvGet<string>(OWNER_KEY)).toBe('user-y')
+    expect(await getAll('accounts')).toEqual([])
+    expect((await getCachedSessionUser())?.id).toBe('user-y')
+    // Tab yang kalah tidak membiarkan sesi memori pengguna lain: ikut user-y.
+    expect(tabA.store.authStore.getState().user?.id).toBe('user-y')
+    expect(tabB.store.authStore.getState().user?.id).toBe('user-y')
   })
 
   it('tanpa BroadcastChannel tetap berjalan', async () => {

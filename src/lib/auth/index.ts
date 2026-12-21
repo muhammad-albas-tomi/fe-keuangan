@@ -165,11 +165,19 @@ async function startSession(
   body: RegisterInput | LoginInput,
 ): Promise<ActionResult<UserDto>> {
   try {
-    const response = await authHttp.post<SessionResponse>(path, body)
+    // Satu lock dengan refresh/logout: `establishSession` memutasi IndexedDB
+    // (`ensureOwner`), jadi dua tab yang masuk sebagai pengguna berbeda harus
+    // bergiliran. Tab yang terakhir memegang lock menjadi pemilik DB dan
+    // sesinya disiarkan ke tab lain (tab lain tidak memegang sesi pengguna
+    // yang datanya sudah dikosongkan). Tidak ada pemanggilan lock bersarang
+    // di dalam blok ini.
+    return await withAuthLock(async (): Promise<ActionResult<UserDto>> => {
+      const response = await authHttp.post<SessionResponse>(path, body)
 
-    await establishSession(response.data.data)
+      await establishSession(response.data.data)
 
-    return { ok: true, data: response.data.data.user }
+      return { ok: true, data: response.data.data.user }
+    })
   } catch (error) {
     return toFailure(error)
   }
