@@ -5,8 +5,8 @@ import { useEffect } from 'react'
 export function Error({ error, reset }: ErrorComponentProps) {
   // Error yang nyampe ke sini (route loader/render, ditangkap
   // errorComponent di __root.tsx) TIDAK otomatis ke-capture Sentry —
-  // beda dari error di event handler biasa (mis. tombol "Click Me" di
-  // routes/index.tsx) yang ke-tangkap lewat window.onerror global.
+  // beda dari error di event handler biasa yang ke-tangkap lewat
+  // window.onerror global.
   // useEffect + dep [error]: cuma report sekali per error, bukan tiap
   // re-render (mis. pas user klik "Try Again").
   useEffect(() => {
