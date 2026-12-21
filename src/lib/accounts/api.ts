@@ -1,5 +1,5 @@
 import { api } from '#/lib/axios'
-import { getAll, put, replaceAll } from '#/lib/db/stores'
+import { getAll, put, remove, replaceAll } from '#/lib/db/stores'
 import { ApiError } from '#/lib/errors/api-error'
 import type { AccountDto, AccountType } from '#/types/api/account'
 import type { ListResponse, Response } from '#/types/response'
@@ -79,6 +79,19 @@ export async function updateAccount(id: string, patch: AccountPatch) {
   )
 
   return response.data.data
+}
+
+/**
+ * `DELETE /accounts/:id` (§3.3 #20): 204 tanpa isi. Akun yang punya transaksi
+ * (termasuk tombstone) dijawab 409 `accountHasTransactions`.
+ */
+export async function deleteAccount(id: string) {
+  await api.delete(`/accounts/${id}`)
+}
+
+/** Menghapus satu akun dari cache IndexedDB (best-effort). */
+export function uncacheAccount(id: string) {
+  return remove('accounts', id).catch(() => undefined)
 }
 
 /** Menyimpan satu akun hasil mutasi ke cache IndexedDB (best-effort). */

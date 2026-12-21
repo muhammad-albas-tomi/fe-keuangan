@@ -4,6 +4,7 @@ import { deleteDB } from 'idb'
 
 import {
   createAccount,
+  deleteAccount,
   fetchAccounts,
   sortAccounts,
   updateAccount,
@@ -14,13 +15,19 @@ import { getAll, replaceAll } from '#/lib/db/stores'
 
 import { apiError, makeAccount, networkApiError } from './fixtures'
 
-const mockApi = { get: jest.fn(), post: jest.fn(), patch: jest.fn() }
+const mockApi = {
+  get: jest.fn(),
+  post: jest.fn(),
+  patch: jest.fn(),
+  delete: jest.fn(),
+}
 
 jest.mock('#/lib/axios', () => ({
   api: {
     get: (...args: Array<unknown>) => mockApi.get(...args),
     post: (...args: Array<unknown>) => mockApi.post(...args),
     patch: (...args: Array<unknown>) => mockApi.patch(...args),
+    delete: (...args: Array<unknown>) => mockApi.delete(...args),
   },
 }))
 
@@ -37,6 +44,7 @@ afterEach(async () => {
   mockApi.get.mockReset()
   mockApi.post.mockReset()
   mockApi.patch.mockReset()
+  mockApi.delete.mockReset()
   await closeDb()
   await deleteDB(DB_NAME)
 })
@@ -97,6 +105,23 @@ describe('fetchAccounts', () => {
     mockApi.get.mockRejectedValue(error)
 
     await expect(fetchAccounts()).rejects.toBe(error)
+  })
+})
+
+describe('deleteAccount', () => {
+  it('memanggil DELETE /accounts/:id dan tidak membaca isi (204)', async () => {
+    mockApi.delete.mockResolvedValue({ status: 204, data: '' })
+
+    await expect(deleteAccount('a')).resolves.toBeUndefined()
+    expect(mockApi.delete).toHaveBeenCalledWith('/accounts/a')
+  })
+
+  it('409 accountHasTransactions dilempar apa adanya', async () => {
+    const error = apiError(409, [{ code: 'accountHasTransactions' }])
+
+    mockApi.delete.mockRejectedValue(error)
+
+    await expect(deleteAccount('a')).rejects.toBe(error)
   })
 })
 

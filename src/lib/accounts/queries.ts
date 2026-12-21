@@ -8,8 +8,10 @@ import type { AccountDto } from '#/types/api/account'
 import {
   cacheAccount,
   createAccount,
+  deleteAccount,
   fetchAccounts,
   sortAccounts,
+  uncacheAccount,
   updateAccount,
 } from './api'
 import type { AccountInput, AccountPatch, AccountsSnapshot } from './api'
@@ -79,5 +81,26 @@ export function useUpdateAccount() {
     mutationFn: ({ id, patch }: { id: string; patch: AccountPatch }) =>
       updateAccount(id, patch),
     onSuccess: (account) => applyAccount(client, account),
+  })
+}
+
+export function useDeleteAccount() {
+  const client = useQueryClient()
+
+  return useMutation({
+    mutationFn: (id: string) => deleteAccount(id),
+    onSuccess: async (_, id) => {
+      client.setQueryData<AccountsSnapshot>(accountsQueryKey, (snapshot) =>
+        snapshot
+          ? {
+              ...snapshot,
+              accounts: snapshot.accounts.filter(
+                (account) => account.id !== id,
+              ),
+            }
+          : snapshot,
+      )
+      await uncacheAccount(id)
+    },
   })
 }
