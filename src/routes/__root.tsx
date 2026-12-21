@@ -5,6 +5,7 @@ import { Outlet, createRootRoute } from '@tanstack/react-router'
 import { TanStackDevtools } from '@tanstack/react-devtools'
 import { TanStackRouterDevtoolsPanel } from '@tanstack/react-router-devtools'
 
+import { PwaUpdatePrompt } from '#/components/pwa/pwa-update-prompt'
 import { Error } from '#/error'
 import { NotFound } from '#/not-found'
 
@@ -18,6 +19,7 @@ function RootComponent() {
   return (
     <>
       <Outlet />
+      <PwaUpdatePrompt />
       <TanStackDevtools
         config={{
           position: 'bottom-right',

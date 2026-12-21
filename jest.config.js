@@ -24,6 +24,8 @@ export default {
     '^#/(.*)$': '<rootDir>/src/$1',
     '^@/(.*)$': '<rootDir>/src/$1',
     '^@tanstack/react-devtools$': '<rootDir>/test/devtools-mock.tsx',
+    // Virtual module vite-plugin-pwa hanya ada saat build Vite.
+    '^virtual:pwa-register/react$': '<rootDir>/test/mocks/pwa-register.ts',
     '\\.(css)$': '<rootDir>/test/style-mock.ts',
   },
   collectCoverageFrom: [
