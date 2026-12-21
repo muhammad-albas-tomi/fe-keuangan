@@ -57,11 +57,13 @@ function setOnline(online: boolean) {
   })
 }
 
+let queryClient: QueryClient
+
 // Halaman dirender di router kecil: tautan Keamanan memakai `<Link>` bertipe.
 async function renderPage() {
-  const client = new QueryClient({
+  const client = (queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
-  })
+  }))
   const rootRoute = createRootRoute({
     component: () => (
       <AuthProvider>
@@ -312,6 +314,22 @@ describe('routes/(authenticated)/profile', () => {
       expect(link).toHaveAttribute('href', '/security')
       await user.click(link)
       expect(router.state.location.pathname).toBe('/security')
+    })
+  })
+
+  describe('sesi berakhir saat halaman terbuka', () => {
+    it('cache dikosongkan tanpa pengguna: /me tidak diambil ulang (tanpa token)', async () => {
+      await renderPage()
+      // Tes offline sebelumnya meninggalkan `onlineManager` TanStack offline.
+      setOnline(true)
+      await waitFor(() => expect(mockFetchProfile).toHaveBeenCalledTimes(1))
+
+      await act(async () => {
+        authStore.getState().clear('anonymous')
+        queryClient.clear()
+      })
+
+      expect(mockFetchProfile).toHaveBeenCalledTimes(1)
     })
   })
 

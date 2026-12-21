@@ -26,7 +26,10 @@ function ProfilePage() {
   const profile = useQuery({
     queryKey: profileQueryKey,
     queryFn: fetchProfile,
-    enabled: online,
+    // Tanpa pengguna (keluar/hapus akun sedang berlangsung) cache query
+    // dikosongkan; jangan ambil ulang tanpa token, 401-nya memicu pengalihan
+    // `?redirect=/profile` yang menimpa pengalihan keluar.
+    enabled: online && user !== null,
     retry: false,
     staleTime: 0,
     refetchOnMount: 'always',
