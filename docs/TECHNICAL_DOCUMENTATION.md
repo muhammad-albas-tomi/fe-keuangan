@@ -78,6 +78,37 @@ Kontrak BE: dua `POST /auth/refresh` serentak dengan cookie yang sama dianggap *
 - Setelah keluar, tab lain tanpa `BroadcastChannel` masih memegang access token di memori sampai kedaluwarsa (≤ 15 menit) atau sampai 401 berikutnya. Access token JWT tidak dicabut di server.
 - `/sign-in` setelah `navigation.toSignIn` dimuat ulang, jadi status kembali `unknown` dan guard `(auth)` memanggil refresh sekali lagi (ditolak lagi, lalu form tampil).
 
+### 3.8 Kunci perangkat: PIN (D-19, `src/lib/lock/pin.ts`)
+
+PIN 6 digit mengunci aplikasi di satu perangkat. Seluruhnya lokal: tidak ada endpoint, tidak dikirim ke server, dan berfungsi offline. Gerbang kunci (idle 60 detik, kembali dari background, layar kunci) dibuat di S1-FE-12 dan memakai modul ini; yang ada di sini hanya penyimpanan, verifikasi, `PinPad`, dan halaman pengaturan.
+
+- **Penyimpanan:** `kv['lock.pin'] = { hash, salt, iterations, failedAttempts }` (IndexedDB, §4.6).
+  - `hash`: PBKDF2-SHA256 lewat WebCrypto (`crypto.subtle.deriveBits`), **210.000 iterasi**, keluaran 256-bit. `salt`: 16 byte acak (`crypto.getRandomValues`), baru setiap `setPin`. Keduanya base64. PIN tidak pernah disimpan atau dicatat.
+  - `iterations` disimpan per rekaman dan dibaca ulang saat verifikasi, jadi kenaikan iterasi di masa depan tidak merusak PIN yang sudah ada.
+  - Rekaman yang bentuknya salah (hilang field, tipe keliru) dianggap **belum ada PIN**.
+- **Fungsi:**
+  - `setPin(pin)` menolak selain 6 digit ASCII (`isValidPin`), lalu menimpa rekaman dengan `failedAttempts: 0`.
+  - `verifyPin(pin)` → `{ ok: true }` atau `{ ok: false, reason }` dengan `reason`:
+    - `wrong` (membawa `failedAttempts` dan `remainingAttempts`),
+    - `locked` (sudah `MAX_PIN_ATTEMPTS` = 5 salah, PIN benar pun ditolak tanpa derivasi),
+    - `missing` (belum ada PIN).
+  - `resetFailures()` mengembalikan hitungan ke 0. **Pemanggil wajib memakainya setelah masuk ulang online** sebagai tindak lanjut `locked`, kalau tidak PIN tetap terkunci. Verifikasi benar juga mereset hitungan, jadi yang dihitung adalah salah berturut-turut.
+  - `getPinStatus()` → `{ configured, failedAttempts, locked }`. `isPinSupported()` false di konteks tidak aman (tanpa HTTPS, `crypto.subtle` tidak ada).
+- **Perbandingan waktu-konstan:** hash dibandingkan dengan XOR seluruh byte lalu diperiksa sekali di akhir, bukan `===` pada string atau berhenti di byte pertama yang beda.
+- **Penghitung salah:** `verifyPin` menaikkan dan menyimpan `failedAttempts` **sebelum** derivasi, sehingga menutup tab di tengah pemeriksaan tidak menghindari hitungan. Baca-ubah-tulis berjalan di bawah Web Lock `batas-harian:pin` (tanpa Web Locks: tanpa serialisasi lintas tab).
+- **Batas ancaman:** hash dan salt ada di IndexedDB yang bisa dibaca penyerang dengan akses ke profil peramban. 210.000 iterasi hanya memperlambat tebakan offline (ruang PIN 6 digit = 10⁶), dan batas 5× hanya ditegakkan oleh kode FE. PIN adalah penghalang untuk orang yang memegang perangkat yang sedang terbuka, bukan enkripsi data (D-21 masih usulan).
+- **`PinPad`** (`src/components/lock`, `import { PinPad } from '#/components/lock'`), dipakai ulang oleh layar kunci:
+  - Props: `label` (judul langkah, juga nama grup aksesibel), `onComplete(pin)`, `error?`, `disabled?`.
+  - Pad mengelola digitnya sendiri; `onComplete` dipanggil sekali di digit ke-6. Selama `disabled` titik tetap penuh. Begitu `disabled` kembali `false` **atau** `error` terisi, pad mengosongkan diri untuk percobaan berikutnya. Pemanggil mengosongkan `error` saat mulai memeriksa dan mengisinya bila gagal. `error` tampil hanya saat pad kosong dan hilang begitu digit baru diketik. Mengunci selamanya = `disabled` + `error`.
+  - Keyboard fisik: `0-9` (termasuk numpad) dan Backspace didengar di `document`, kecuali ada Ctrl/Meta/Alt atau fokus di kolom isian. Hanya satu `PinPad` boleh terpasang pada satu waktu.
+  - Grid 3×4 tombol datar (`h-16`, di atas target sentuh 44 px), indikator 6 titik (`role="img"`, "n dari 6 digit terisi"), error `role="alert"`, `aria-busy` saat `disabled`.
+- **Halaman Keamanan** (`/security`, `src/routes/(authenticated)/security`):
+  - Belum ada PIN: langsung alur buat PIN dua langkah (PIN, ulangi). Tidak sama → kembali ke langkah 1 tanpa menyimpan.
+  - Sudah ada PIN: baris "Ubah PIN" membuka alur tiga langkah (PIN lama, PIN baru, ulangi). PIN lama diperiksa lewat `verifyPin`, jadi salah di sini ikut dihitung ke batas 5×. Mencapai batas mengunci pad dan menonaktifkan "Ubah PIN" dengan pesan; tidak ada keluar otomatis di halaman ini, itu tugas gerbang kunci (S1-FE-12).
+  - Tanpa WebCrypto (`isPinSupported()` false) halaman hanya menampilkan pesan agar membuka lewat HTTPS.
+  - Rute belum ada di navigasi bawah dan `routeTree.gen.ts` meregenerasi di S1-FE-13.
+- **Tes:** `crypto.subtle` dan `TextEncoder` tidak ada di jsdom; setiap file tes yang memakai PIN memasang `webcrypto` dan `TextEncoder` dari Node ke `globalThis` di dalam file itu sendiri. Hash diuji terhadap `pbkdf2Sync` Node sebagai implementasi pembanding independen.
+
 ## 4. PWA & offline
 
 ### 4.1 Service worker (`vite-plugin-pwa`, strategi `generateSW`)
