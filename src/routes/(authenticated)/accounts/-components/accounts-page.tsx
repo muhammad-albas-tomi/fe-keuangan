@@ -11,24 +11,54 @@ import { cardClass, noticeClass, pageTitleClass } from '#/components/ui/cx'
 import { useOnlineStatus } from '#/hooks/use-online-status'
 import { ACCOUNT_TYPE_LABEL } from '#/lib/accounts/account-types'
 import { AccountIcon } from '#/lib/accounts/icons'
+import { useAccountBalances } from '#/lib/accounts/balances'
 import { useAccounts } from '#/lib/accounts/queries'
 import type { AccountDto } from '#/types/api/account'
 import { formatRupiah } from '#/utils/rupiah'
 
+import { AccountDetailSheet } from './account-detail-sheet'
 import { AccountFormSheet } from './account-form-sheet'
+import { AdjustBalanceSheet } from './adjust-balance-sheet'
+import { TransferSheet } from './transfer-sheet'
 
 const NOTICE_ID = 'accounts-notice'
+const TRANSFER_HINT_ID = 'accounts-transfer-hint'
 
-// `'new'` = form akun baru; `AccountDto` = form ubah; `null` = tertutup.
-type Editing = AccountDto | 'new' | null
+// Satu panel terbuka pada satu waktu. Akun dirujuk lewat `id` agar saldo di
+// panel ikut berubah; `form.account: null` = akun baru.
+type Panel =
+  | { kind: 'detail'; accountId: string }
+  | { kind: 'form'; account: AccountDto | null }
+  | { kind: 'adjust'; accountId: string }
+  | { kind: 'transfer' }
+  | null
 
 export function AccountsPage() {
   const online = useOnlineStatus()
   const query = useAccounts()
-  const [editing, setEditing] = useState<Editing>(null)
+  const [panel, setPanel] = useState<Panel>(null)
   const [showArchived, setShowArchived] = useState(false)
+  // Hasil koreksi/transfer terakhir; hilang saat panel lain dibuka.
+  const [flash, setFlash] = useState<string | null>(null)
 
   const snapshot = query.data
+  const accounts = snapshot?.accounts ?? EMPTY_ACCOUNTS
+  const balances = useAccountBalances(accounts)
+  const panelAccount =
+    panel && 'accountId' in panel
+      ? accounts.find(({ id }) => id === panel.accountId)
+      : undefined
+
+  function open(next: Panel) {
+    setFlash(null)
+    setPanel(next)
+  }
+
+  function recorded(message: string) {
+    setPanel(null)
+    setFlash(message)
+  }
+
   // A-11: mutasi hanya online dan hanya bila daftar berasal dari server.
   const canMutate = online && snapshot?.source === 'network'
   const fromCache = snapshot?.source === 'cache'
@@ -40,7 +70,7 @@ export function AccountsPage() {
         <Button
           aria-describedby={snapshot && !canMutate ? NOTICE_ID : undefined}
           disabled={!canMutate}
-          onClick={() => setEditing('new')}
+          onClick={() => open({ kind: 'form', account: null })}
         >
           <PlusIcon />
           Tambah akun
@@ -55,8 +85,8 @@ export function AccountsPage() {
         >
           <p>
             {online
-              ? 'Server belum bisa dijangkau, jadi daftar diambil dari perangkat. Menambah dan mengubah akun dinonaktifkan sementara.'
-              : 'Kamu sedang offline. Daftar ini tersimpan di perangkat; menambah dan mengubah akun butuh koneksi internet.'}
+              ? 'Server belum bisa dijangkau, jadi daftar diambil dari perangkat. Menambah dan mengubah akun dinonaktifkan sementara; koreksi saldo dan transfer tetap bisa dipakai.'
+              : 'Kamu sedang offline. Daftar ini tersimpan di perangkat; menambah dan mengubah akun butuh koneksi internet, sedangkan koreksi saldo dan transfer tetap bisa dipakai.'}
           </p>
           {online && fromCache ? (
             <button
@@ -84,47 +114,97 @@ export function AccountsPage() {
         />
       ) : null}
 
+      {flash ? (
+        <p className={noticeClass} role="status">
+          {flash}
+        </p>
+      ) : null}
+
       {snapshot ? (
         <AccountsContent
           accounts={snapshot.accounts}
+          balances={balances}
           canMutate={canMutate}
           fromCache={fromCache}
           showArchived={showArchived}
-          onAdd={() => setEditing('new')}
-          onSelect={setEditing}
+          onAdd={() => open({ kind: 'form', account: null })}
+          onSelect={(account) =>
+            open({ kind: 'detail', accountId: account.id })
+          }
           onToggleArchived={setShowArchived}
+          onTransfer={() => open({ kind: 'transfer' })}
         />
       ) : null}
 
-      {editing ? (
+      {panel?.kind === 'detail' && panelAccount ? (
+        <AccountDetailSheet
+          account={panelAccount}
+          balance={balances.get(panelAccount.id) ?? panelAccount.balance}
+          canEdit={canMutate}
+          key={panelAccount.id}
+          onAdjust={() =>
+            setPanel({ kind: 'adjust', accountId: panelAccount.id })
+          }
+          onClose={() => setPanel(null)}
+          onEdit={() => setPanel({ kind: 'form', account: panelAccount })}
+        />
+      ) : null}
+
+      {panel?.kind === 'adjust' && panelAccount ? (
+        <AdjustBalanceSheet
+          account={panelAccount}
+          key={panelAccount.id}
+          recordedBalance={
+            balances.get(panelAccount.id) ?? panelAccount.balance
+          }
+          onClose={() => setPanel(null)}
+          onRecorded={recorded}
+        />
+      ) : null}
+
+      {panel?.kind === 'form' ? (
         <AccountFormSheet
-          account={editing === 'new' ? null : editing}
-          key={editing === 'new' ? 'new' : editing.id}
-          onClose={() => setEditing(null)}
+          account={panel.account}
+          key={panel.account?.id ?? 'new'}
+          onClose={() => setPanel(null)}
+        />
+      ) : null}
+
+      {panel?.kind === 'transfer' ? (
+        <TransferSheet
+          accounts={accounts}
+          onClose={() => setPanel(null)}
+          onRecorded={recorded}
         />
       ) : null}
     </div>
   )
 }
 
+const EMPTY_ACCOUNTS: ReadonlyArray<AccountDto> = []
+
 interface AccountsContentProps {
   accounts: ReadonlyArray<AccountDto>
+  balances: ReadonlyMap<string, number>
   canMutate: boolean
   fromCache: boolean
   showArchived: boolean
   onAdd: () => void
   onSelect: (account: AccountDto) => void
   onToggleArchived: (show: boolean) => void
+  onTransfer: () => void
 }
 
 function AccountsContent({
   accounts,
+  balances,
   canMutate,
   fromCache,
   showArchived,
   onAdd,
   onSelect,
   onToggleArchived,
+  onTransfer,
 }: AccountsContentProps) {
   if (accounts.length === 0) {
     return fromCache ? (
@@ -147,7 +227,10 @@ function AccountsContent({
 
   const active = accounts.filter((account) => account.archivedAt === null)
   const archived = accounts.filter((account) => account.archivedAt !== null)
-  const total = active.reduce((sum, account) => sum + account.balance, 0)
+  const balanceOf = (account: AccountDto) =>
+    balances.get(account.id) ?? account.balance
+  const total = active.reduce((sum, account) => sum + balanceOf(account), 0)
+  const canTransfer = active.length >= 2
 
   return (
     <>
@@ -159,21 +242,43 @@ function AccountsContent({
         />
       </div>
 
+      <div className="flex flex-col gap-2">
+        <Button
+          aria-describedby={canTransfer ? undefined : TRANSFER_HINT_ID}
+          disabled={!canTransfer}
+          fullWidth
+          variant="secondary"
+          onClick={onTransfer}
+        >
+          Transfer antar akun
+        </Button>
+        {canTransfer ? null : (
+          <p
+            className="text-center text-xs text-ink-muted"
+            id={TRANSFER_HINT_ID}
+          >
+            Transfer butuh minimal dua akun aktif.
+          </p>
+        )}
+      </div>
+
       <section className="flex flex-col gap-2">
         <h2 className="sr-only">Akun aktif</h2>
         {active.length > 0 ? (
           <AccountList
             accounts={active}
-            onSelect={canMutate ? onSelect : undefined}
+            balanceOf={balanceOf}
+            onSelect={onSelect}
           />
         ) : (
           <p className="text-sm text-ink-muted">
             Semua akun sedang diarsipkan.
           </p>
         )}
-        {canMutate && active.length > 0 ? (
+        {active.length > 0 ? (
           <p className="text-xs text-ink-muted">
-            Ketuk akun untuk mengubahnya.
+            Ketuk akun untuk koreksi saldo
+            {canMutate ? ' atau mengubahnya' : ''}.
           </p>
         ) : null}
       </section>
@@ -196,7 +301,8 @@ function AccountsContent({
               <h2 className="text-sm font-medium text-ink-muted">Diarsipkan</h2>
               <AccountList
                 accounts={archived}
-                onSelect={canMutate ? onSelect : undefined}
+                balanceOf={balanceOf}
+                onSelect={onSelect}
               />
             </section>
           ) : null}
@@ -208,10 +314,12 @@ function AccountsContent({
 
 function AccountList({
   accounts,
+  balanceOf,
   onSelect,
 }: {
   accounts: ReadonlyArray<AccountDto>
-  onSelect?: (account: AccountDto) => void
+  balanceOf: (account: AccountDto) => number
+  onSelect: (account: AccountDto) => void
 }) {
   return (
     <ListGroup>
@@ -228,10 +336,10 @@ function AccountList({
           title={account.name}
           trailing={
             <span className="font-medium text-ink">
-              {formatRupiah(account.balance)}
+              {formatRupiah(balanceOf(account))}
             </span>
           }
-          onClick={onSelect ? () => onSelect(account) : undefined}
+          onClick={() => onSelect(account)}
         />
       ))}
     </ListGroup>

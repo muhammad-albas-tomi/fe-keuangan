@@ -1,29 +1,48 @@
 import '../../lib/db/structured-clone'
 import 'fake-indexeddb/auto'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  QueryClient,
+  QueryClientProvider,
+  onlineManager,
+} from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { UserEvent } from '@testing-library/user-event'
 import { deleteDB } from 'idb'
 
 import { closeDb } from '#/lib/db/database'
-import { DB_NAME } from '#/lib/db/schema'
-import { getAll, replaceAll } from '#/lib/db/stores'
+import { enqueue, listOpen } from '#/lib/db/outbox'
+import { DB_NAME, SYNC_INITIAL_PULLED_KEY } from '#/lib/db/schema'
+import { getAll, kvSet, put, replaceAll } from '#/lib/db/stores'
+import { AuthProvider } from '#/lib/auth/context'
+import { recordTransaction } from '#/lib/transactions/repository'
 import { AccountsPage } from '#/routes/(authenticated)/accounts/-components/accounts-page'
 import type { AccountDto } from '#/types/api/account'
 
+import { makeTransactionInput } from '../../lib/db/fixtures'
 import {
   apiError,
   makeAccount,
   networkApiError,
 } from '../../lib/accounts/fixtures'
+import { makeDraft, makeTransaction } from '../../lib/transactions/fixtures'
 
-const mockApi = { get: jest.fn(), post: jest.fn(), patch: jest.fn() }
+// Skenario banyak ketukan lewat user-event; di CI/mesin sibuk 5 dtk bisa mepet.
+jest.setTimeout(15_000)
+
+const mockApi = {
+  get: jest.fn(),
+  post: jest.fn(),
+  patch: jest.fn(),
+  delete: jest.fn(),
+}
 
 jest.mock('#/lib/axios', () => ({
   api: {
     get: (...args: Array<unknown>) => mockApi.get(...args),
     post: (...args: Array<unknown>) => mockApi.post(...args),
     patch: (...args: Array<unknown>) => mockApi.patch(...args),
+    delete: (...args: Array<unknown>) => mockApi.delete(...args),
   },
 }))
 
@@ -60,10 +79,18 @@ function renderPage() {
   })
 
   return render(
-    <QueryClientProvider client={client}>
-      <AccountsPage />
-    </QueryClientProvider>,
+    <AuthProvider>
+      <QueryClientProvider client={client}>
+        <AccountsPage />
+      </QueryClientProvider>
+    </AuthProvider>,
   )
+}
+
+// Ketuk baris akun lalu "Ubah akun" di panel detail.
+async function openEdit(user: UserEvent, name: RegExp) {
+  await user.click(await screen.findByRole('button', { name }))
+  await user.click(screen.getByRole('button', { name: 'Ubah akun' }))
 }
 
 function setOnline(online: boolean) {
@@ -74,9 +101,12 @@ const addButton = () => screen.getByRole('button', { name: /Tambah akun/ })
 
 afterEach(async () => {
   jest.restoreAllMocks()
+  // Event `offline` di tes offline membuat TanStack menahan mutasi tes berikutnya.
+  onlineManager.setOnline(true)
   mockApi.get.mockReset()
   mockApi.post.mockReset()
   mockApi.patch.mockReset()
+  mockApi.delete.mockReset()
   await closeDb()
   await deleteDB(DB_NAME)
 })
@@ -316,7 +346,7 @@ describe('AccountsPage — ubah dan arsip', () => {
     })
     renderPage()
 
-    await user.click(await screen.findByRole('button', { name: /Dompet/ }))
+    await openEdit(user, /Dompet/)
 
     const dialog = screen.getByRole('dialog', { name: 'Ubah akun' })
     const name = within(dialog).getByLabelText('Nama akun')
@@ -340,7 +370,7 @@ describe('AccountsPage — ubah dan arsip', () => {
     serverHas(wallet)
     renderPage()
 
-    await user.click(await screen.findByRole('button', { name: /Dompet/ }))
+    await openEdit(user, /Dompet/)
     await user.click(screen.getByRole('button', { name: 'Simpan' }))
 
     await waitFor(() => {
@@ -358,7 +388,7 @@ describe('AccountsPage — ubah dan arsip', () => {
     })
     renderPage()
 
-    await user.click(await screen.findByRole('button', { name: /Dompet/ }))
+    await openEdit(user, /Dompet/)
     await user.click(screen.getByRole('button', { name: 'Arsipkan akun' }))
 
     const confirm = screen.getByRole('alertdialog', {
@@ -401,7 +431,7 @@ describe('AccountsPage — ubah dan arsip', () => {
     await user.click(
       await screen.findByRole('switch', { name: 'Tampilkan diarsipkan (1)' }),
     )
-    await user.click(screen.getByRole('button', { name: /Tabungan lama/ }))
+    await openEdit(user, /Tabungan lama/)
     await user.click(screen.getByRole('button', { name: 'Buka arsip' }))
     await user.click(
       within(screen.getByRole('alertdialog')).getByRole('button', {
@@ -423,7 +453,7 @@ describe('AccountsPage — ubah dan arsip', () => {
     mockApi.patch.mockRejectedValue(apiError(404, [{ code: 'notFound' }]))
     renderPage()
 
-    await user.click(await screen.findByRole('button', { name: /Dompet/ }))
+    await openEdit(user, /Dompet/)
     await user.click(screen.getByRole('button', { name: 'Arsipkan akun' }))
     await user.click(
       within(screen.getByRole('alertdialog')).getByRole('button', {
@@ -450,8 +480,17 @@ describe('AccountsPage — offline (A-11)', () => {
     expect(mockApi.get).not.toHaveBeenCalled()
     expect(addButton()).toBeDisabled()
     expect(addButton()).toHaveAccessibleDescription(/sedang offline/)
-    // Baris tidak bisa diketuk untuk diubah.
-    expect(screen.queryByRole('button', { name: /Dompet/ })).toBeNull()
+    // Baris tetap bisa dibuka (koreksi saldo jalan offline), tetapi ubah akun
+    // butuh server.
+    await userEvent
+      .setup()
+      .click(screen.getByRole('button', { name: /Dompet/ }))
+
+    expect(screen.getByRole('button', { name: 'Koreksi saldo' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Ubah akun' })).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: 'Ubah akun' }),
+    ).toHaveAccessibleDescription(/butuh koneksi internet/)
   })
 
   it('offline dengan cache kosong: pesan jelas', async () => {
@@ -521,5 +560,334 @@ describe('AccountsPage — offline (A-11)', () => {
     expect(
       screen.getByText('Butuh koneksi internet untuk menyimpan.'),
     ).toBeInTheDocument()
+  })
+})
+
+async function markInitialPulled() {
+  await kvSet(SYNC_INITIAL_PULLED_KEY, true)
+}
+
+const typeDigits = async (user: UserEvent, keys: Array<string>) => {
+  for (const key of keys) {
+    await user.click(screen.getByRole('button', { name: key }))
+  }
+}
+
+describe('AccountsPage — saldo lokal (F04-4)', () => {
+  const income = makeTransaction({
+    id: 't-in',
+    type: 'income',
+    accountId: 'acc-1',
+    categoryId: null,
+    amount: 20_000,
+  })
+
+  it('sebelum pull awal selesai: balance server, cermin parsial diabaikan', async () => {
+    await put('transactions', income)
+    serverHas(wallet)
+
+    renderPage()
+
+    // balance server 50.000; cermin (belum lengkap) tidak dihitung.
+    expect(await screen.findAllByText(rp('50.000'))).toHaveLength(2)
+    expect(screen.queryByText(rp('70.000'))).not.toBeInTheDocument()
+  })
+
+  it('setelah pull awal: saldo dihitung lokal dan ikut transaksi yang baru dicatat tanpa jaringan', async () => {
+    await markInitialPulled()
+    await put('transactions', income)
+    serverHas(wallet)
+
+    renderPage()
+
+    expect(await screen.findAllByText(rp('70.000'))).toHaveLength(2)
+
+    await act(async () => {
+      await recordTransaction(
+        makeDraft({ accountId: 'acc-1', amount: 5_000, categoryId: 'cat-1' }),
+      )
+    })
+
+    expect(await screen.findAllByText(rp('65.000'))).toHaveLength(2)
+  })
+})
+
+describe('AccountsPage — koreksi saldo (F04-4, D-10)', () => {
+  async function openAdjust(user: UserEvent) {
+    await user.click(await screen.findByRole('button', { name: /Dompet/ }))
+    await user.click(screen.getByRole('button', { name: 'Koreksi saldo' }))
+
+    return screen.getByRole('dialog', { name: 'Koreksi saldo Dompet' })
+  }
+
+  it('offline: selisih jadi transaksi adjustment di outbox dan saldo langsung berubah', async () => {
+    const user = userEvent.setup()
+
+    setOnline(false)
+    await markInitialPulled()
+    await replaceAll('accounts', [wallet])
+    renderPage()
+
+    const dialog = await openAdjust(user)
+
+    expect(dialog).toHaveAccessibleDescription(/Rp\s50\.000/)
+
+    // Saldo nyata 80.000: selisih +30.000.
+    await typeDigits(user, ['8', '0', '000'])
+
+    expect(screen.getByText(/Selisih \+Rp 30\.000/)).toHaveTextContent(
+      'penyesuaian pemasukan',
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Simpan koreksi' }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+
+    const [operation] = await listOpen()
+
+    expect(operation.data).toMatchObject({
+      type: 'income',
+      source: 'adjustment',
+      accountId: 'acc-1',
+      toAccountId: null,
+      categoryId: null,
+      amount: 30_000,
+    })
+    expect(
+      screen.getByText('Saldo Dompet dikoreksi menjadi Rp 80.000.'),
+    ).toBeInTheDocument()
+    expect(await screen.findAllByText(rp('80.000'))).toHaveLength(2)
+    expect(mockApi.post).not.toHaveBeenCalled()
+  })
+
+  it('saldo nyata lebih kecil: pengeluaran penyesuaian; 0 dihitung sebagai saldo kosong', async () => {
+    const user = userEvent.setup()
+
+    serverHas(wallet)
+    renderPage()
+    await openAdjust(user)
+
+    // Belum mengetik apa pun: tidak boleh dianggap 0.
+    await user.click(screen.getByRole('button', { name: 'Simpan koreksi' }))
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Isi saldo sebenarnya dulu',
+    )
+    expect(await listOpen()).toEqual([])
+
+    await user.click(screen.getByRole('button', { name: '0' }))
+    await user.click(screen.getByRole('button', { name: 'Simpan koreksi' }))
+
+    await waitFor(async () => {
+      expect(await listOpen()).toHaveLength(1)
+    })
+    expect((await listOpen())[0].data).toMatchObject({
+      type: 'expense',
+      source: 'adjustment',
+      amount: 50_000,
+    })
+  })
+
+  it('saldo sudah sama: pesan dan tidak mencatat apa pun', async () => {
+    const user = userEvent.setup()
+
+    serverHas(wallet)
+    renderPage()
+    await openAdjust(user)
+
+    await typeDigits(user, ['5', '0', '000'])
+    await user.click(screen.getByRole('button', { name: 'Simpan koreksi' }))
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Saldo sudah sama dengan yang tercatat',
+    )
+    expect(await listOpen()).toEqual([])
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+})
+
+describe('AccountsPage — transfer (F04-3, D-35)', () => {
+  it('offline: satu transaksi transfer di outbox; saldo asal turun dan tujuan naik', async () => {
+    const user = userEvent.setup()
+
+    setOnline(false)
+    await markInitialPulled()
+    await replaceAll('accounts', [wallet, bca])
+    renderPage()
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Transfer antar akun' }),
+    )
+
+    const dialog = screen.getByRole('dialog', { name: 'Transfer antar akun' })
+
+    // Asal (akun tertua) dan tujuan (satu-satunya lain) terisi otomatis.
+    expect(
+      within(
+        within(dialog).getByRole('radiogroup', { name: 'Dari' }),
+      ).getByRole('radio', { name: 'Dompet' }),
+    ).toBeChecked()
+    expect(
+      within(within(dialog).getByRole('radiogroup', { name: 'Ke' })).getByRole(
+        'radio',
+        { name: 'BCA' },
+      ),
+    ).toBeChecked()
+
+    await typeDigits(user, ['2', '0', '000'])
+    await user.click(within(dialog).getByRole('button', { name: 'Transfer' }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+
+    const operations = await listOpen()
+
+    expect(operations).toHaveLength(1)
+    expect(operations[0].data).toMatchObject({
+      type: 'transfer',
+      source: 'manual',
+      accountId: 'acc-1',
+      toAccountId: 'acc-2',
+      categoryId: null,
+      amount: 20_000,
+    })
+    expect(
+      screen.getByText('Transfer Rp 20.000 dari Dompet ke BCA dicatat.'),
+    ).toBeInTheDocument()
+    // Total tidak berubah; yang berpindah hanya saldo per akun.
+    expect(await screen.findByText(rp('30.000'))).toBeInTheDocument()
+    expect(screen.getByText(rp('2.520.000'))).toBeInTheDocument()
+    expect(screen.getByText(rp('2.550.000'))).toBeInTheDocument()
+    expect(mockApi.post).not.toHaveBeenCalled()
+  })
+
+  it('kurang dari dua akun aktif: tombol transfer nonaktif dengan alasan', async () => {
+    serverHas(wallet, old)
+    renderPage()
+
+    const button = await screen.findByRole('button', {
+      name: 'Transfer antar akun',
+    })
+
+    expect(button).toBeDisabled()
+    expect(button).toHaveAccessibleDescription(/minimal dua akun aktif/)
+  })
+})
+
+describe('AccountsPage — hapus akun (F04-5)', () => {
+  const deleteButton = () => screen.getByRole('button', { name: 'Hapus akun' })
+
+  async function confirmDelete(user: UserEvent) {
+    // Tombol terkunci sampai daftar operasi lokal selesai dibaca.
+    await waitFor(() => {
+      expect(deleteButton()).toBeEnabled()
+    })
+    await user.click(deleteButton())
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: 'Hapus',
+      }),
+    )
+  }
+
+  it('sukses: DELETE dipanggil, akun hilang dari daftar dan dari cache', async () => {
+    const user = userEvent.setup()
+
+    serverHas(wallet, bca)
+    mockApi.delete.mockResolvedValue({ status: 204, data: '' })
+    renderPage()
+
+    await openEdit(user, /Dompet/)
+    await confirmDelete(user)
+
+    expect(mockApi.delete).toHaveBeenCalledWith('/accounts/acc-1')
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    expect(screen.queryByRole('button', { name: /Dompet/ })).toBeNull()
+    expect(screen.getByText('1 akun aktif')).toBeInTheDocument()
+    expect((await getAll('accounts')).map(({ id }) => id)).not.toContain(
+      'acc-1',
+    )
+  })
+
+  it('409 accountHasTransactions: sarankan arsip dan akun tetap ada', async () => {
+    const user = userEvent.setup()
+
+    serverHas(wallet, bca)
+    mockApi.delete.mockRejectedValue(
+      apiError(409, [{ code: 'accountHasTransactions' }]),
+    )
+    renderPage()
+
+    await openEdit(user, /Dompet/)
+    await confirmDelete(user)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Akun punya transaksi, arsipkan saja.',
+    )
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('dialog', { name: 'Ubah akun' }),
+    ).toBeInTheDocument()
+
+    // Jalur arsip yang disarankan tetap berfungsi dari sini.
+    mockApi.patch.mockResolvedValue({
+      data: { data: { ...wallet, archivedAt: '2026-12-25T03:00:00.000Z' } },
+    })
+    await user.click(screen.getByRole('button', { name: 'Arsipkan akun' }))
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: 'Arsipkan',
+      }),
+    )
+
+    expect(mockApi.patch).toHaveBeenCalledWith('/accounts/acc-1', {
+      archived: true,
+    })
+  })
+
+  it('error lain (mis. 404) tampil sebagai pesan form', async () => {
+    const user = userEvent.setup()
+
+    serverHas(wallet)
+    mockApi.delete.mockRejectedValue(apiError(404, [{ code: 'notFound' }]))
+    renderPage()
+
+    await openEdit(user, /Dompet/)
+    await confirmDelete(user)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Data tidak ditemukan.',
+    )
+  })
+
+  it('nonaktif selama ada operasi lokal yang merujuk akun', async () => {
+    const user = userEvent.setup()
+
+    await enqueue({
+      entity: 'transaction',
+      id: 't-1',
+      baseVersion: null,
+      data: makeTransactionInput({ accountId: 'acc-1' }),
+    })
+    serverHas(wallet, bca)
+    renderPage()
+
+    await openEdit(user, /Dompet/)
+
+    await waitFor(() => {
+      expect(deleteButton()).toBeDisabled()
+    })
+    expect(deleteButton()).toHaveAccessibleDescription(/menunggu sinkron/)
+
+    // Akun lain tidak terkait operasi itu.
+    await user.click(screen.getByRole('button', { name: 'Batal' }))
+    await openEdit(user, /BCA/)
+    await waitFor(() => {
+      expect(deleteButton()).toBeEnabled()
+    })
   })
 })

@@ -9,9 +9,10 @@ import {
   Sheet,
   TextField,
 } from '#/components/ui'
-import { noticeClass } from '#/components/ui/cx'
+import { cx, focusRing, noticeClass } from '#/components/ui/cx'
 import { useOnlineStatus } from '#/hooks/use-online-status'
 import { ACCOUNT_TYPE_OPTIONS } from '#/lib/accounts/account-types'
+import { useLocallyReferencedAccountIds } from '#/lib/accounts/local-references'
 import {
   ACCOUNT_NAME_MAX_LENGTH,
   diffAccount,
@@ -20,7 +21,12 @@ import {
 } from '#/lib/accounts/form'
 import type { AccountFormErrors, AccountFormField } from '#/lib/accounts/form'
 import { DEFAULT_ICON_BY_TYPE } from '#/lib/accounts/icons'
-import { useCreateAccount, useUpdateAccount } from '#/lib/accounts/queries'
+import {
+  useCreateAccount,
+  useDeleteAccount,
+  useUpdateAccount,
+} from '#/lib/accounts/queries'
+import { ApiError } from '#/lib/errors/api-error'
 import type { AccountDto, AccountType } from '#/types/api/account'
 
 import { IconPicker } from './icon-picker'
@@ -30,6 +36,8 @@ export interface AccountFormSheetProps {
   account: AccountDto | null
   onClose: () => void
 }
+
+const DELETE_HINT_ID = 'account-delete-hint'
 
 const REJECT_MESSAGE = {
   invalid: 'Saldo awal hanya boleh angka bulat, tanpa koma.',
@@ -43,6 +51,8 @@ export function AccountFormSheet({ account, onClose }: AccountFormSheetProps) {
   const online = useOnlineStatus()
   const createMutation = useCreateAccount()
   const updateMutation = useUpdateAccount()
+  const deleteMutation = useDeleteAccount()
+  const localReferences = useLocallyReferencedAccountIds()
   const [name, setName] = useState(account?.name ?? '')
   const [type, setType] = useState<AccountType>(account?.type ?? 'cash')
   const [openingBalance, setOpeningBalance] = useState<number | null>(
@@ -54,10 +64,21 @@ export function AccountFormSheet({ account, onClose }: AccountFormSheetProps) {
   )
   const [errors, setErrors] = useState<AccountFormErrors>({})
   const [confirmingArchive, setConfirmingArchive] = useState(false)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
+  // 409 `accountHasTransactions`: akun tidak bisa dihapus, arsipkan saja.
+  const [deleteBlocked, setDeleteBlocked] = useState(false)
 
   const icon = iconChoice ?? DEFAULT_ICON_BY_TYPE[type]
-  const pending = createMutation.isPending || updateMutation.isPending
+  const pending =
+    createMutation.isPending ||
+    updateMutation.isPending ||
+    deleteMutation.isPending
   const isArchived = account?.archivedAt != null
+  // Operasi lokal yang merujuk akun ini belum tentu sampai ke server; hapus
+  // menunggu sampai semuanya tersinkron. Selama dibaca, anggap masih terkunci.
+  const hasLocalOperations =
+    account !== null &&
+    (localReferences === undefined || localReferences.has(account.id))
 
   function clearError(field: AccountFormField) {
     setErrors((current) => {
@@ -114,6 +135,27 @@ export function AccountFormSheet({ account, onClose }: AccountFormSheetProps) {
     }
   }
 
+  async function handleDelete() {
+    if (!account) return
+
+    try {
+      await deleteMutation.mutateAsync(account.id)
+      onClose()
+    } catch (error) {
+      setConfirmingDelete(false)
+
+      if (
+        error instanceof ApiError &&
+        error.hasErrorCode('accountHasTransactions')
+      ) {
+        setDeleteBlocked(true)
+        setErrors({})
+      } else {
+        setErrors(toAccountFormErrors(error))
+      }
+    }
+  }
+
   return (
     <>
       <Sheet
@@ -148,7 +190,11 @@ export function AccountFormSheet({ account, onClose }: AccountFormSheetProps) {
           />
           <RupiahInput
             error={errors.openingBalance}
-            hint="Saldo saat akun mulai dicatat."
+            hint={
+              account
+                ? 'Mengubah saldo awal menggeser saldo tanpa jejak. Untuk menyamakan dengan uang yang sebenarnya, pakai Koreksi saldo.'
+                : 'Saldo saat akun mulai dicatat.'
+            }
             label="Saldo awal"
             placeholder="0"
             value={openingBalance}
@@ -205,6 +251,34 @@ export function AccountFormSheet({ account, onClose }: AccountFormSheetProps) {
                 ? 'Akun diarsipkan: tidak dihitung di total saldo.'
                 : 'Akun yang diarsipkan disembunyikan dari daftar. Tidak ada yang dihapus.'}
             </p>
+
+            <button
+              aria-describedby={DELETE_HINT_ID}
+              className={cx(
+                'inline-flex min-h-12 items-center justify-center rounded-full px-6 text-base font-medium text-danger transition-colors hover:bg-danger-soft disabled:cursor-not-allowed disabled:opacity-50',
+                focusRing,
+              )}
+              disabled={pending || !online || hasLocalOperations}
+              type="button"
+              onClick={() => setConfirmingDelete(true)}
+            >
+              Hapus akun
+            </button>
+            <p
+              className="text-center text-xs text-ink-muted"
+              id={DELETE_HINT_ID}
+            >
+              {hasLocalOperations
+                ? 'Masih ada transaksi di perangkat ini yang menunggu sinkron untuk akun ini. Tunggu sampai tersinkron, atau arsipkan saja.'
+                : 'Hanya akun tanpa transaksi yang bisa dihapus. Sisanya cukup diarsipkan.'}
+            </p>
+            {deleteBlocked ? (
+              <p className="text-center text-sm text-danger" role="alert">
+                {isArchived
+                  ? 'Akun punya transaksi, jadi tidak bisa dihapus. Akun ini sudah diarsipkan.'
+                  : 'Akun punya transaksi, arsipkan saja.'}
+              </p>
+            ) : null}
           </div>
         ) : null}
       </Sheet>
@@ -226,6 +300,19 @@ export function AccountFormSheet({ account, onClose }: AccountFormSheetProps) {
           }
           onCancel={() => setConfirmingArchive(false)}
           onConfirm={handleToggleArchive}
+        />
+      ) : null}
+
+      {account ? (
+        <ConfirmDialog
+          confirmLabel="Hapus"
+          description="Akun dihapus permanen dan tidak bisa dikembalikan. Akun yang sudah punya transaksi tidak bisa dihapus."
+          destructive
+          open={confirmingDelete}
+          pending={deleteMutation.isPending}
+          title={`Hapus "${account.name}"?`}
+          onCancel={() => setConfirmingDelete(false)}
+          onConfirm={handleDelete}
         />
       ) : null}
     </>
