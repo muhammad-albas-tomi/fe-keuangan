@@ -1,74 +1,42 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 
-import { authConfig } from '#/config/auth'
 import { AuthProvider, useAuth } from '#/lib/auth/context'
 import { authStore, defaultInitState } from '#/lib/auth/store'
-import { setAuthCookie, clearAuthCookie } from '#/lib/auth/cookies'
+
+import { makeSession } from './fixtures'
 
 function Probe() {
-  const accessToken = useAuth((state) => state.accessToken)
-  const userRole = useAuth((state) => state.userRole)
+  const status = useAuth((state) => state.status)
+  const username = useAuth((state) => state.user?.username)
 
   return (
-    <div>
-      <span data-testid="token">{accessToken ?? 'kosong'}</span>
-      <span data-testid="role">{userRole ?? 'tanpa-role'}</span>
-    </div>
+    <p>
+      <span data-testid="status">{status}</span>
+      <span data-testid="username">{username ?? '-'}</span>
+    </p>
   )
 }
 
 describe('lib/auth/context', () => {
   beforeEach(() => {
-    authStore.getState().clearAll()
-    document.cookie = `${authConfig.cookie.name}=; path=/; max-age=0`
+    authStore.setState(defaultInitState)
   })
 
-  it('useAuth membaca state dari store via provider', () => {
-    authStore.getState().setAccessToken('dari-store')
-
+  it('useAuth membaca store sesi dan ikut berubah', () => {
     render(
       <AuthProvider>
         <Probe />
       </AuthProvider>,
     )
 
-    expect(screen.getByTestId('token')).toHaveTextContent('dari-store')
-    expect(screen.getByTestId('role')).toHaveTextContent('tanpa-role')
-  })
+    expect(screen.getByTestId('status')).toHaveTextContent('unknown')
 
-  it('AuthProvider menginisialisasi store dari cookie saat mount', () => {
-    setAuthCookie({
-      data: {
-        ...defaultInitState,
-        accessToken: 'dari-cookie',
-        refreshToken: 'refresh-cookie',
-        userRole: 'operator',
-      },
+    act(() => {
+      authStore.getState().setSession(makeSession('access'))
     })
 
-    render(
-      <AuthProvider>
-        <Probe />
-      </AuthProvider>,
-    )
-
-    expect(screen.getByTestId('token')).toHaveTextContent('dari-cookie')
-    expect(screen.getByTestId('role')).toHaveTextContent('operator')
-    expect(authStore.getState().accessToken).toBe('dari-cookie')
-
-    clearAuthCookie()
-  })
-
-  it('AuthProvider tidak menimpa state store bila cookie tidak ada', () => {
-    authStore.getState().setAccessToken('sudah-ada')
-
-    render(
-      <AuthProvider>
-        <Probe />
-      </AuthProvider>,
-    )
-
-    expect(screen.getByTestId('token')).toHaveTextContent('sudah-ada')
+    expect(screen.getByTestId('status')).toHaveTextContent('authenticated')
+    expect(screen.getByTestId('username')).toHaveTextContent('budi')
   })
 
   it('useAuth tanpa provider melempar error', () => {

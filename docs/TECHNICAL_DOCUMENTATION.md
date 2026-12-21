@@ -10,19 +10,167 @@ PWA dan offline: `vite-plugin-pwa` + `workbox-window` (service worker), `idb` (I
 
 ## 2. Konfigurasi
 
-Lihat `.env.example`. Dev: `API_URL=http://localhost:3001/api/v1`. FE dan API wajib same-site agar cookie refresh HttpOnly terkirim (DECISIONS D-18).
+Lihat `.env.example`. Dev: `API_URL=http://localhost:3001/api/v1`. FE dan API wajib same-site agar cookie refresh HttpOnly terkirim (DECISIONS D-18), origin FE wajib ada di `CORS_ORIGINS` API, dan `connect-src` di `CSP_HEADER` wajib memuat origin API. Tidak ada env nama cookie auth: FE tidak membaca atau menulis cookie apa pun.
 
 ## 3. Autentikasi
 
-_Diisi oleh subtask F01 (FE)._ Target: D-18 (token di memori + cookie HttpOnly), D-19 (PIN lokal; passkey dan Google Sign-In dihapus oleh D-25). Masuk memakai email **atau** username (D-25).
+Sesi mengikuti D-18 (token di memori + cookie refresh HttpOnly). Masuk memakai email **atau** username (D-25). Tanpa Google Sign-In dan passkey (D-25). Kunci PIN (D-19) didokumentasikan bersama gerbang kunci.
+
+### 3.1 Penyimpanan token
+
+- **Access token** (TTL 900 detik) hanya ada di store zustand `authStore` (`src/lib/auth/store.ts`) yang **tidak dipersist**: `{ accessToken, expiresAt, user, status }`. Reload tab = token hilang, lalu dipulihkan lewat refresh.
+  - `expiresAt` (epoch ms) dihitung dari `expiresIn` respons. FE **tidak** men-decode JWT.
+  - `status`: `unknown` (belum dicek sejak dibuka) → `authenticated` | `anonymous` (refresh ditolak atau sudah keluar) | `offline` (API tidak terjangkau; `user` dipertahankan untuk buka offline S1-FE-12).
+- **Refresh token** hanya di cookie `refresh_token` (`HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth`) yang di-set API. JS tidak bisa membacanya.
+- Cookie JS bawaan boilerplate (`cookies.ts`, `jwt.ts`, `config/auth.ts`, env `AUTH_COOKIES_NAME`) sudah dihapus. Token **tidak pernah** ditulis ke cookie, `localStorage`, `sessionStorage`, atau IndexedDB (dibuktikan tes `test/lib/auth/auth-actions.test.ts`). CI: `grep -r "document.cookie" src` harus kosong.
+- Komponen membaca sesi lewat `useAuth(selector)` (`src/lib/auth/context.tsx`, butuh `AuthProvider` di `main.tsx`). Kode non-React memakai `authStore.getState()`.
+
+### 3.2 Aksi (`src/lib/auth/index.ts`)
+
+- `authHttp`: instance axios khusus `/auth/*` dengan `withCredentials: true` agar cookie refresh dikirim dan diterima. Sengaja **tanpa** interceptor, jadi 401 dari endpoint auth tidak memicu refresh berantai.
+- `registerAction({ email, username, password, name })` → `POST /auth/register`. `loginAction({ identifier, password })` → `POST /auth/login`. Keduanya memasang sesi lewat `establishSession` dan mengembalikan `ActionResult<UserDto>`:
+  - `{ ok: true, data: user }`
+  - `{ ok: false, message, error: ApiError }`. `message` = pesan terlokalisasi semua error, digabung spasi (mis. `emailTaken` dan `usernameTaken` sekaligus menghasilkan dua pesan). Error per field diambil dari `error` (`getErrorsByField`, `hasErrorCode`). Tanpa respons → `NETWORK_ERROR_MESSAGE`. Error non-axios (bug) dilempar, tidak ditelan.
+  - Throttle 429 `tooManyRequests` hanya berlaku untuk register/login.
+- `establishSession(session)` memasang `AuthSessionDto` ke store dan menyiarkannya ke tab lain (§3.4). Titik kait untuk pengikatan data lokal ke pemilik sesi (S1-FE-8).
+- `refreshSession()` → `POST /auth/refresh` tanpa body. Mengembalikan `'authenticated' | 'anonymous' | 'offline'`:
+  - 200 → sesi dipasang.
+  - 401 (`refreshTokenInvalid`, `refreshTokenReused`) atau 403 (`originNotAllowed`) → sesi dikosongkan, `anonymous`.
+  - Tanpa respons atau 5xx → `markOffline()` (token dibuang, `user` dipertahankan), `offline`.
+- `signOutAction()` menunggu refresh yang sedang berjalan (agar sesi tidak terpasang lagi), memanggil `POST /auth/logout` di bawah lock yang sama, lalu **selalu** mengosongkan sesi lokal walau request gagal, dan menyiarkan `signed-out` ke tab lain. Pembersihan IndexedDB (`clearAllUserData()`) tanggung jawab pemanggil (S1-FE-8).
+
+### 3.3 Refresh: single-flight dan lintas tab
+
+Kontrak BE: dua `POST /auth/refresh` serentak dengan cookie yang sama dianggap **reuse**. Seluruh family token dicabut (401 `refreshTokenReused`) dan pengguna ter-logout di semua perangkat. Karena itu:
+
+1. **Dalam tab:** pemanggil bersamaan berbagi satu promise (`inflightRefresh`). Dua 401 bersamaan → satu request refresh.
+2. **Lintas tab:** request refresh dan logout dijalankan di bawah Web Lock `batas-harian:auth-refresh` (`navigator.locks.request`). Tab berikutnya baru mengirim setelah tab sebelumnya menerima cookie hasil rotasi. Tanpa Web Locks (browser lama) hanya single-flight per tab.
+3. **Cek ulang setelah lock:** `refreshSession` mencatat versi sesi kiriman tab lain sebelum meminta lock. Bila versi berubah selama menunggu dan status sudah `authenticated` atau `anonymous`, hasil tab lain dipakai tanpa memanggil API. Bila pesan kanal datang terlambat, refresh tetap aman karena cookie yang dikirim sudah cookie terbaru; yang hilang hanya penghematan satu rotasi.
+
+### 3.4 Sinkron sesi antar-tab (`BroadcastChannel`)
+
+- Kanal `batas-harian:auth` (memori, same-origin, tidak dipersist). Pesan `{ type: 'session', session, issuedAt }` dikirim `establishSession`. Pesan `{ type: 'signed-out' }` dikirim `signOutAction`.
+- Tab penerima memasang sesi yang sama (dengan `expiresAt` yang sama) atau mengosongkan sesinya. Access token ikut terkirim ke tab lain di origin yang sama. Ini tidak menambah permukaan serangan karena skrip di origin yang sama sudah bisa membaca memori aplikasi.
+- Tanpa `BroadcastChannel`, setiap tab memulihkan sesinya sendiri lewat refresh (tetap diserialkan oleh lock).
+
+### 3.5 Interceptor `api` (`src/lib/axios/index.ts`)
+
+- Request: menyuntikkan `Authorization: Bearer <accessToken>` dari store bila ada.
+- Respons 401, sekali per request (`_retry`):
+  1. Jika token di store sudah berbeda dari yang dikirim (refresh lain selesai lebih dulu), request langsung diulang.
+  2. Selain itu `await refreshSession()` (single-flight). Jika `authenticated`, request diulang dengan token baru.
+  3. Jika gagal: store dikosongkan, cache query ikut kosong, lalu `navigation.toSignIn` memuat ulang ke `/sign-in?redirect=<path saat ini>` (ditolak) atau `/sign-in?offline=1` (jaringan). Error asli diteruskan sebagai `ApiError`.
+- Error lain diteruskan sebagai `ApiError` tanpa refresh.
+- **Cache query** (`src/lib/query/index.ts`) berlangganan `authStore`: saat `user` berubah dari ada menjadi kosong atau pengguna lain, `queryClient.clear()` dipanggil. Keluar, sesi kedaluwarsa, sesi ditolak, dan pergantian pengguna otomatis membuang data server pengguna sebelumnya. `markOffline` mempertahankan `user`, jadi cache tetap ada saat offline.
+
+### 3.6 Guard rute
+
+- `(authenticated)/route.tsx` `beforeLoad`:
+  - `authenticated` → lanjut.
+  - `unknown` atau `offline` → `await refreshSession()`. Ini juga pemulihan sesi saat aplikasi dibuka (D-18).
+  - `anonymous` (sudah keluar atau refresh ditolak) → langsung ke `/sign-in` tanpa refresh.
+  - Hasil `anonymous` → `redirect('/sign-in', { redirect: location.href })`. Hasil `offline` → `redirect('/sign-in', { offline: 1 })`. Buka offline sesungguhnya (IndexedDB + PIN) dibuat di S1-FE-12.
+- `(auth)/route.tsx` `beforeLoad`: status `unknown` → refresh dulu. Jika `authenticated`, diarahkan ke `/`, jadi pengguna dengan cookie refresh valid tidak perlu masuk lagi.
+- `/sign-in` `validateSearch`: `redirect` hanya diterima bila path internal (`/…`, bukan `//…` atau `/\…`) untuk mencegah open redirect. `offline=1` menampilkan `NETWORK_ERROR_MESSAGE`. Form masuk memakai satu field "Email atau username" (`identifier`); polish layar di S1-FE-7.
+
+### 3.7 Batasan yang diketahui
+
+- Setelah keluar, tab lain tanpa `BroadcastChannel` masih memegang access token di memori sampai kedaluwarsa (≤ 15 menit) atau sampai 401 berikutnya. Access token JWT tidak dicabut di server.
+- `/sign-in` setelah `navigation.toSignIn` dimuat ulang, jadi status kembali `unknown` dan guard `(auth)` memanggil refresh sekali lagi (ditolak lagi, lalu form tampil).
 
 ## 4. PWA & offline
 
-_Diisi oleh subtask kerangka PWA._ Target: manifest + ikon + shortcut "Catat pengeluaran", service worker precache app shell, `navigator.storage.persist()`, IndexedDB untuk data pengguna & antrean sinkron (D-17).
+### 4.1 Service worker (`vite-plugin-pwa`, strategi `generateSW`)
+
+- Konfigurasi ada di `vite.config.ts` (`VitePWA`). SW hanya dibangun di `pnpm build`. Cek PWA dan offline lewat `pnpm build && pnpm preview`, bukan `pnpm dev`.
+- **`registerType: 'prompt'` (A-8).** SW baru menunggu dalam status `waiting` sampai pengguna menekan "Muat ulang" di `PwaUpdatePrompt` (`src/components/pwa/pwa-update-prompt.tsx`, dirender di `__root`). Dengan begitu pembaruan tidak memotong isian yang sedang diketik. Tombol "Nanti" menunda; versi baru aktif setelah semua tab ditutup. Setelah instalasi pertama, prompt yang sama menampilkan "Aplikasi siap dipakai saat offline."
+- **Registrasi** lewat `useRegisterSW` dari `virtual:pwa-register/react` (`injectRegister: null`, tanpa skrip registrasi tambahan). Kegagalan registrasi dikirim ke Sentry/GlitchTip (`captureException`).
+- **Precache = app shell saja.** `globPatterns: **/*.{js,css,html,svg,png}` dan manifest. Navigasi offline dijawab `/index.html` (`navigateFallback`).
+- **`/api` tidak pernah di-cache.** Tidak ada `runtimeCaching`, sehingga SW tidak menyimpan respons API apa pun (data pribadi). `navigateFallbackDenylist: [/^\/api\//]` mencegah navigasi ke `/api/...` dijawab `index.html`. Data offline pengguna disimpan di IndexedDB (§4.6), bukan di Cache Storage. **Jangan** menambahkan `runtimeCaching` untuk `/api`.
+- `cleanupOutdatedCaches: true` membersihkan precache versi lama setelah SW baru aktif.
+- **Jest:** `virtual:pwa-register/react` hanya ada saat build Vite. `jest.config.js` memetakannya ke `test/mocks/pwa-register.ts`. Tes mengatur status awal lewat `pwaRegisterMock` (`needRefresh`, `offlineReady`, `updateServiceWorker`, `options`) dan memanggil `pwaRegisterMock.reset()` di `beforeEach`.
+
+### 4.2 Manifest, ikon, shortcut
+
+- Manifest dibangkitkan plugin menjadi `/manifest.webmanifest`, dan `<link rel="manifest">` disuntikkan otomatis ke `index.html`.
+  - `name`/`short_name` "Batas Harian" (A-9), `lang: 'id'`, `display: 'standalone'`, `orientation: 'portrait'`, `start_url`/`scope`/`id` = `/`.
+  - `theme_color` `#0f766e` dan `background_color` `#ffffff`. ⚠ Sementara, karena belum ada Figma (T-4). Warna tema juga tertulis di `<meta name="theme-color">` di `index.html`. Jika diubah, ubah keduanya.
+- **Ikon (⚠ placeholder sementara, dibuat dengan skrip, ganti setelah ada desain):**
+  - `public/icons/icon-192.png`, `icon-512.png` (`purpose: any`, sudut membulat)
+  - `public/icons/icon-maskable-512.png` (`purpose: maskable`, latar penuh, glyph di zona aman 80%)
+  - `public/apple-touch-icon-180x180.png` (latar penuh tanpa transparansi, untuk iOS)
+  - `public/favicon.svg`
+  - `public/icons/shortcut-catat-96.png` (ikon shortcut)
+- **Shortcut (F05-7):** `{ name: 'Catat pengeluaran', short_name: 'Catat', url: '/?aksi=catat' }`. Beranda belum membaca `?aksi=catat` di Sprint 1. Pembukaan form pencatatan dari parameter ini dikerjakan bersama F05 (S2).
+- **`index.html`:** `lang="id"`, judul "Batas Harian", `viewport-fit=cover` (mengaktifkan `env(safe-area-inset-*)` di `AppShell`), `theme-color`, `apple-touch-icon`, serta meta `apple-mobile-web-app-*` dan `mobile-web-app-capable`.
+- Banner "pasang aplikasi" ditunda ke S4 bersama F10.
+
+### 4.3 Penyimpanan persisten (NFR-STORE)
+
+- `requestPersistentStorage()` (`src/lib/pwa/persist-storage.ts`) memanggil `navigator.storage.persist()` agar peramban tidak menggusur IndexedDB yang berisi transaksi belum tersinkron.
+  - Fungsi ini dipanggil `AppShell` saat mount, dan hanya diminta **sekali per muat halaman**: hasilnya di-memo, jadi remount atau StrictMode tidak meminta ulang.
+  - Hasilnya `'persisted' | 'denied' | 'unsupported'`. Bila penyimpanan sudah persisten, `persist()` tidak dipanggil lagi.
+  - Bila `persist()` atau `persisted()` reject, hasilnya `'denied'` tanpa melempar, dan kegagalan itu tidak di-memo sehingga pemanggilan berikutnya mencoba lagi.
+  - Di Sprint 1 hasilnya belum ditampilkan. Penanda "belum tersinkron" (PRD §risiko) menyusul bersama F05.
+
+### 4.4 Indikator offline
+
+- `useOnlineStatus()` (`src/hooks/use-online-status.ts`) membaca `navigator.onLine` lewat `useSyncExternalStore` dan event `online`/`offline`. Nilai `false` pasti berarti offline. Nilai `true` belum menjamin API terjangkau.
+- `OfflineBanner` (`src/components/pwa/offline-banner.tsx`, `role="status"`) tampil sticky di atas kolom `AppShell` saat offline.
+
+### 4.5 Deploy (nginx)
+
+- `/sw.js` dan `/manifest.webmanifest` dikirim dengan `Cache-Control: no-cache` agar pembaruan SW dan manifest selalu terdeteksi. Nama kedua file tetap, beda dengan `/assets/*` yang ber-hash dan di-cache 1 tahun.
+- Manifest dipaksa `Content-Type: application/manifest+json`.
+- `index.html` tetap `no-store`. File `workbox-<hash>.js` di root mengikuti `location /` biasa.
+- CSP `default-src 'self'` sudah mencakup SW, manifest, dan ikon (semuanya same-origin).
+
+### 4.6 IndexedDB (`src/lib/db/`)
+
+- **DB `batas-harian` v1** (`schema.ts`). Semua store Sprint 1 dibuat di v1:
+  - `accounts` (keyPath `id`, isi `AccountDto`)
+  - `categories` (keyPath `id`, index `kind`, isi `CategoryDto`)
+  - `outbox` (keyPath `clientId`, index `status` dan `createdAt`)
+  - `kv` (key di luar nilai, nilai bebas, mis. `session.user`, `lock.pin`)
+  - Perubahan skema: naikkan `DB_VERSION` dan tambahkan blok `if (oldVersion < N)` di `upgradeSchema`. Jangan mengubah blok lama.
+- **Koneksi** (`database.ts`): `getDb()` membuka satu koneksi per tab secara lazy. Saat tab lain menaikkan versi (`blocking`), koneksi dilepas. Saat koneksi ditutup paksa oleh browser (`terminated`), koneksi dibuka ulang di pemakaian berikutnya. Kegagalan buka tidak di-cache. `closeDb()` menutup koneksi.
+- **API store** (`stores.ts`):
+  - `getAll/put/remove/replaceAll(store, …)` untuk `accounts` dan `categories`. `replaceAll` mengganti seluruh isi dalam satu transaksi (cache hasil GET).
+  - `kvGet<T>/kvSet/kvDelete`. Nilai tidak divalidasi; pemanggil menjamin tipenya.
+  - `clearAllUserData()` mengosongkan **semua** store, termasuk outbox dan kv (PIN, cache sesi), dalam satu transaksi. Dipakai saat keluar dan hapus akun.
+
+### 4.7 Antrean sinkron (D-17, `src/lib/db/outbox.ts`)
+
+- Operasi: `{ clientId, entity, id, baseVersion, data | deleted: true, status, attempts, lastError, createdAt }`.
+  - `clientId` = `crypto.randomUUID()` per operasi (kunci dedup `duplicate` di server).
+  - `baseVersion` = versi server yang diedit, `null` untuk operasi buat baru.
+  - `createdAt` (ISO) naik ketat per DB, sehingga urutan kirim = urutan antre, termasuk pada milidetik yang sama atau saat jam perangkat mundur.
+- Status: `pending → sending → created | updated | deleted | duplicate | conflict | rejected`. Push yang gagal mengembalikan operasi ke `pending` dengan `lastError`.
+- Fungsi: `enqueue`, `listPending(limit?)` (FIFO), `countPending()` (= `pending` + `sending`, untuk penanda "belum tersinkron"), `markSending` (klaim, `attempts + 1`), `markResult`, `markFailed`, `requeueSending` (operasi `sending` yatim dari tab yang tertutup).
+- Operasi yang sudah dibalas server tetap disimpan dengan statusnya. Pembersihan dan penanganan `conflict`/`rejected` di UI dibuat di Sprint 2.
+
+### 4.8 Runner sinkron (`src/lib/sync/runner.ts`)
+
+- `createSyncRunner({ push, isOnline, isAuthenticated, baseDelayMs?, maxDelayMs?, batchSize? })` → `{ run, start, stop, getRetryDelay }`.
+  - `push(operations)` mengirim batch dan mengembalikan `{ clientId, status, error? }[]`. Melempar bila request gagal. Implementasi transaksi diisi di Sprint 2. **Di Sprint 1 runner belum dinyalakan.**
+  - `start()` memasang pemicu `online` dan `visibilitychange` (saat `visible`), lalu menjalankan sekali. `stop()` melepas pemicu dan membatalkan retry. `run()` adalah pemicu manual dan tidak pernah reject.
+- Hanya berjalan bila `isAuthenticated() && isOnline()` (D-18: sinkron menunggu refresh berhasil). Kondisi dicek ulang di antara batch, jadi keluar di tengah sinkron menghentikan pengiriman batch berikutnya.
+- Alur satu putaran: `requeueSending` → ulangi { `listPending(batchSize)` → `markSending` → `push` → `markResult` } sampai antrean kosong. Operasi tanpa balasan dianggap gagal.
+- **Single-flight:**
+  - Dalam satu tab, pemicu selama sinkron berjalan tidak memulai push kedua. Pemicu itu menambah satu putaran setelah putaran berjalan selesai, agar operasi yang baru diantre ikut terkirim.
+  - Lintas tab memakai `navigator.locks` (`batas-harian:sync`, `ifAvailable`). Tab yang tidak mendapat kunci melewatkan gilirannya. Tanpa Web Locks, hanya single-flight per tab; pengiriman ganda lintas tab ditangani server lewat `duplicate`.
+- **Backoff:** setiap kegagalan menjadwalkan retry `min(baseDelayMs · 2^(n−1), maxDelayMs)` (bawaan 1 detik s.d. 5 menit). Hitungan direset hanya bila putaran benar-benar berjalan dan berhasil; kalah kunci lintas tab tidak mereset backoff dan tidak menjadwalkan retry. Retry yang jatuh saat offline atau belum login dilewati; event `online` memicu lagi.
+
+### 4.9 Catatan tes IndexedDB
+
+`fake-indexeddb` butuh `structuredClone`, yang tidak tersedia di jsdom. Tes IndexedDB mengimpor `test/lib/db/structured-clone.ts` (shim `node:v8`) sebelum `import 'fake-indexeddb/auto'` per file. Environment `node` tidak dipakai karena `test/setup.ts` mengakses `window`.
 
 ## 5. Engine batas harian
 
-`src/shared/budget-engine/` = salinan identik dari BE, dijaga hash `ENGINE_SHA256` (D-07).
+- Sumber kanonik: `be-keuangan/src/shared/budget-engine/` (D-07). Salinan FE di `src/shared/budget-engine/` diisi hanya lewat `scripts/sync-engine.sh <fe-keuangan>`. Jangan diedit manual.
+- Berkas: `budget-engine.ts`, `fixtures.json`, `ENGINE_SHA256`.
+- Tes paritas `test/shared/budget-engine/parity.test.ts` menjalankan seluruh kasus fixtures (60 kasus) dan mencocokkan sha256 kedua berkas dengan `ENGINE_SHA256`.
+- ESLint mengabaikan `src/shared/budget-engine/**`. `.gitattributes` memberi `-text` pada direktori ini agar byte tidak diubah.
 
 ## 6. Kontrak API dan error
 
@@ -40,3 +188,40 @@ _Diisi oleh subtask kerangka PWA._ Target: manifest + ikon + shortcut "Catat pen
 - Rute grup `(authenticated)` dirender di dalam `AppShell` (`src/components/layout/app-shell.tsx`): satu kolom `max-w-md` di tengah, mobile-first, dengan padding `env(safe-area-inset-*)` untuk poni dan home indicator. Efektif penuh di perangkat setelah `index.html` memakai `viewport-fit=cover`.
 - Navigasi bawah (`BottomNav`) dibentuk dari `NAV_ITEMS` (`src/components/layout/nav-items.ts`) dan **disembunyikan bila item < 2**. Sprint 1 awal hanya berisi Beranda. Item fitur ditambahkan di `NAV_ITEMS`, bukan di komponen. Item `/` aktif hanya pada path persis.
 - Beranda menampilkan empty state sampai anggaran bulanan (F02) tersedia.
+
+### 7.1 Komponen UI dasar (`src/components/ui`)
+
+- Boilerplate tidak punya primitif form/dialog (hanya `components/core/data-table` untuk tabel admin), jadi semua komponen dibuat baru. Impor dari barrel: `import { Button, RupiahInput } from '#/components/ui'`. **Fitur wajib memakai komponen ini**, bukan `<input>`/`<button>` mentah dengan kelas Tailwind sendiri.
+- Tanpa dependensi baru: Tailwind 4, React 19 (`ref` sebagai prop), `createPortal`. Warna primer `teal-700`, sama dengan `theme_color` (⚠ sementara, T-4). Cincin fokus keyboard seragam (`focusRing` di `cx.ts`); target sentuh minimal 44 px (`min-h-11`).
+- **Kontrol isian berlabel** (`TextField`, `Select`, `RupiahInput`) memakai `FieldShell` (`field.tsx`):
+  - `label` wajib, dirender sebagai `<label htmlFor>`. `id` otomatis dari `useId()` bila tidak diberikan.
+  - `hint` dan `error` ditautkan lewat `aria-describedby` (digabung dengan `aria-describedby` milik pemanggil). `error` juga menyetel `aria-invalid` dan tampil dengan `role="alert"`.
+  - Error server per field (`attr` di `ApiError`) cukup diteruskan ke prop `error`.
+- **`Select`** memakai `<select>` native (picker OS ramah sentuh). `placeholder` menambah opsi `value=""` yang terkunci bila `required`.
+- **`Button`**: varian `primary | secondary | ghost | danger`. Default `type="button"`; tombol kirim form wajib `type="submit"`. `loading` mengunci tombol, menyetel `aria-busy`, dan memakai `loadingText` bila ada.
+- **`Dialog` / `Sheet`** (`dialog.tsx`): modal buatan sendiri (`role="dialog"`, `aria-modal`, `aria-labelledby` dari `title` wajib), tidak memakai `<dialog>` native karena jsdom belum mendukung `showModal`. `Sheet` = `Dialog` yang menempel di bawah layar.
+  - Fokus awal: elemen ber-`autoFocus` → kontrol pertama di konten → panel.
+  - Tab/Shift+Tab berputar di dalam dialog. Escape, tombol "Tutup", dan ketukan latar memanggil `onClose`, kecuali `dismissible={false}` (mis. selama penyimpanan).
+  - Saat ditutup, fokus kembali ke elemen pemicu dan scroll `<body>` dipulihkan.
+  - Dialog bertumpuk (mis. `ConfirmDialog` di dalam `Sheet`) aman: Escape hanya menutup yang teratas.
+  - Komponen terkendali: pemanggil memegang state `open`. Saat tertutup tidak ada yang dirender, jadi state form di dalamnya direset setiap kali dibuka.
+- **`ConfirmDialog`**: `role="alertdialog"`, fokus awal di tombol **batal** agar Enter tidak langsung menjalankan aksi merusak. `destructive` membuat tombol konfirmasi merah. `pending` mengunci kedua tombol dan menonaktifkan Escape/latar.
+- **`ListItem`** merender `<li>` (bungkus dengan `<ul>`). Dengan `onClick`, baris menjadi `<button>` penuh yang bisa difokus. `leading`, `title`, `subtitle`, dan `trailing` (mis. saldo) ikut menjadi nama aksesibel tombol.
+- **`EmptyState`**: `<section>` berlabel judul (role `region`), `headingLevel` 2/3, ikon `aria-hidden`, slot `action`.
+- **`SegmentedControl<T>`**: `role="radiogroup"` dari `<input type="radio">` native. Tab masuk satu kali ke opsi terpilih, lalu panah memindah pilihan. `hideLabel` menyembunyikan label secara visual saja.
+
+### 7.2 Nominal rupiah (`src/utils/rupiah.ts`, `RupiahInput`)
+
+- Nominal selalu **integer rupiah, safe integer** (D-13). Jangan memakai float.
+- `formatRupiah(15000)` → `"Rp 15.000"`, dan `-2500` → `"-Rp 2.500"`. Spasi setelah `Rp` adalah **U+00A0** (no-break space) keluaran `Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR' })`. Di tes, cocokkan dengan `\u00a0`, bukan spasi biasa.
+- `formatThousands(15000)` → `"15.000"` (tanpa simbol, dipakai `RupiahInput`).
+- `parseRupiahInput(teks)` mengembalikan `{ ok: true, value: number | null } | { ok: false, reason: 'invalid' | 'tooLarge' }`:
+  - Kosong → `value: null`. Awalan `Rp`, spasi, dan titik ribuan diabaikan.
+  - Koma desimal, minus, huruf, atau `e` → `invalid`. Koma **tidak** dibuang diam-diam agar `15,5` tidak menjadi `155`.
+  - Lebih dari `Number.MAX_SAFE_INTEGER` → `tooLarge`.
+- **`RupiahInput`** (komponen terkendali, `value: number | null`, `onValueChange`):
+  - `type="text"` + `inputMode="numeric"`, bukan `type="number"`, agar pemisah ribuan bisa ditampilkan dan `e`/`-` tidak bisa diketik. Awalan "Rp" visual saja (`aria-hidden`), jadi label sebaiknya menyebut konteksnya, mis. "Saldo awal".
+  - Titik ribuan disisipkan saat mengetik, dan kursor dijaga di posisi digit yang sama.
+  - Ketikan yang ditolak tidak mengubah nilai. Isian dan kursor kembali ke kondisi sebelumnya, dan `onReject(reason)` dipanggil bila diberikan, untuk menampilkan pesan.
+  - Batas bawah (mis. `@Min(1)` untuk transaksi, `@Min(0)` untuk saldo awal) divalidasi di form pemanggil, bukan di komponen.
+  - Papan angka dan pintasan 5rb/10rb (F05) menyusul di S2.

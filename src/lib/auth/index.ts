@@ -1,126 +1,217 @@
-import type { AxiosError } from 'axios'
 import axios from 'axios'
 
 import { env } from '#/config/env'
 import { ApiError } from '#/lib/errors/api-error'
-import type { LoginResponse, TokenResponse, UserRole } from '#/types/auth'
-import { decodeJWT } from './jwt'
-import { clearAuthCookie, getAuthCookie, setAuthCookie } from './cookies'
-import type { AuthStoreState } from './store'
+import type { AuthSessionDto } from '#/types/api/auth'
+import type { UserDto } from '#/types/api/user'
+import type { Response } from '#/types/response'
 
+import { authStore } from './store'
+import type { SessionStatus } from './store'
+
+/**
+ * Klien khusus `/auth/*` (D-18). `withCredentials` wajib agar browser mengirim
+ * dan menyimpan cookie refresh HttpOnly (`Path=/api/v1/auth`). Sengaja tanpa
+ * interceptor: 401 dari endpoint auth tidak boleh memicu refresh berantai.
+ */
 export const authHttp = axios.create({
   baseURL: env.API_URL,
+  withCredentials: true,
 })
 
-function extractUserDataFromToken(accessToken: string | null): {
-  userRole: UserRole | null
-  userRegionId: number | null
-} {
-  const jwtPayload = accessToken ? decodeJWT(accessToken) : null
+/** Nama Web Lock yang menyerialkan refresh dan logout antar-tab. */
+export const AUTH_LOCK_NAME = 'batas-harian:auth-refresh'
 
-  return {
-    userRole: jwtPayload?.role ?? null,
-    userRegionId: jwtPayload?.regionId ?? null,
-  }
-}
+/** Kanal antar-tab (memori, same-origin) untuk membagikan hasil sesi. */
+export const AUTH_CHANNEL_NAME = 'batas-harian:auth'
 
-export async function clearSession() {
-  await clearAuthCookie()
-}
+export const NETWORK_ERROR_MESSAGE =
+  'Tidak dapat terhubung ke server. Periksa koneksi internet lalu coba lagi.'
 
-export async function updateSession(data: AuthStoreState) {
-  await setAuthCookie({ data })
-}
-
-type ActionResult<TData> = {
-  ok: boolean
-  message: string | string[] | null
-  data: TData | null
-}
-
-function toErrorMessage(error: unknown): string | string[] | null {
-  if (axios.isAxiosError(error)) {
-    const apiError = ApiError.fromAxiosError(error as AxiosError)
-
-    return apiError.getLocalizedMessages(' ')
-  }
-
-  return null
-}
-
-export async function loginAction(data: {
+export type RegisterInput = {
+  email: string
   username: string
   password: string
-}): Promise<ActionResult<AuthStoreState>> {
-  try {
-    const response = await authHttp.post<LoginResponse>('/auths/login', data)
+  name: string
+}
 
-    const { is2Fa, isSetupCompleted, tempToken, accessToken, refreshToken } =
-      response.data.data
+/** `identifier` berisi email atau username (D-25). */
+export type LoginInput = { identifier: string; password: string }
 
-    const cookieData: AuthStoreState = {
-      is2Fa,
-      isSetupCompleted,
-      tempToken,
-      accessToken,
-      refreshToken,
-      ...extractUserDataFromToken(accessToken),
+export type ActionResult<TData> =
+  { ok: true; data: TData } | { ok: false; message: string; error: ApiError }
+
+export type RefreshResult = Exclude<SessionStatus, 'unknown'>
+
+type SessionResponse = Response<AuthSessionDto>
+
+export type AuthBroadcast =
+  | { type: 'session'; session: AuthSessionDto; issuedAt: number }
+  | { type: 'signed-out' }
+
+/**
+ * Naik setiap kali tab lain mengubah sesi. `refreshSession` membandingkannya
+ * sebelum dan sesudah mendapat lock: jika berubah, hasil tab lain dipakai dan
+ * API tidak dipanggil lagi (cookie tidak dirotasi dua kali).
+ */
+let remoteSessionVersion = 0
+
+const BroadcastChannelCtor = (globalThis as Partial<typeof globalThis>)
+  .BroadcastChannel
+const authChannel = BroadcastChannelCtor
+  ? new BroadcastChannelCtor(AUTH_CHANNEL_NAME)
+  : null
+
+authChannel?.addEventListener(
+  'message',
+  (event: MessageEvent<AuthBroadcast>) => {
+    remoteSessionVersion++
+
+    if (event.data.type === 'session') {
+      authStore.getState().setSession(event.data.session, event.data.issuedAt)
+    } else {
+      authStore.getState().clear('anonymous')
     }
+  },
+)
 
-    await updateSession(cookieData)
+function toFailure(error: unknown): {
+  ok: false
+  message: string
+  error: ApiError
+} {
+  if (!axios.isAxiosError(error)) throw error
 
-    return { ok: true, message: null, data: cookieData }
+  const apiError = ApiError.fromAxiosError(error)
+  const message = apiError.isNetworkError()
+    ? NETWORK_ERROR_MESSAGE
+    : apiError.getAllLocalizedMessages(' ')
+
+  return { ok: false, message, error: apiError }
+}
+
+/**
+ * Menjalankan `task` di bawah Web Lock lintas tab. Tanpa lock, dua tab bisa
+ * mengirim cookie refresh yang sama bersamaan dan API membacanya sebagai
+ * reuse (`refreshTokenReused`) lalu mencabut seluruh sesi.
+ */
+function withAuthLock<T>(task: () => Promise<T>): Promise<T> {
+  const locks = (navigator as Partial<Navigator>).locks
+
+  return locks ? locks.request(AUTH_LOCK_NAME, task) : task()
+}
+
+/**
+ * Memasang sesi hasil login/daftar/refresh ke store di memori, lalu
+ * membagikannya ke tab lain lewat BroadcastChannel (tidak dipersist).
+ * Cache query dikosongkan otomatis bila pengguna berganti (`#/lib/query`).
+ */
+export async function establishSession(session: AuthSessionDto): Promise<void> {
+  const issuedAt = Date.now()
+
+  authStore.getState().setSession(session, issuedAt)
+  authChannel?.postMessage({
+    type: 'session',
+    session,
+    issuedAt,
+  } satisfies AuthBroadcast)
+}
+
+async function startSession(
+  path: '/auth/register' | '/auth/login',
+  body: RegisterInput | LoginInput,
+): Promise<ActionResult<UserDto>> {
+  try {
+    const response = await authHttp.post<SessionResponse>(path, body)
+
+    await establishSession(response.data.data)
+
+    return { ok: true, data: response.data.data.user }
   } catch (error) {
-    return { ok: false, message: toErrorMessage(error), data: null }
+    return toFailure(error)
   }
 }
 
-export async function refreshTokenAction(): Promise<
-  ActionResult<AuthStoreState>
-> {
-  const authCookie = getAuthCookie()
+export function registerAction(input: RegisterInput) {
+  return startSession('/auth/register', input)
+}
 
-  if (!authCookie) {
-    return { ok: false, message: 'Sesi tidak ditemukan', data: null }
+export function loginAction(input: LoginInput) {
+  return startSession('/auth/login', input)
+}
+
+async function performRefresh(
+  versionBeforeLock: number,
+): Promise<RefreshResult> {
+  // Cek ulang setelah lock didapat: tab lain mungkin sudah me-refresh (atau
+  // keluar) selagi tab ini menunggu. Memanggil API lagi hanya membuang rotasi.
+  const { status } = authStore.getState()
+
+  if (
+    remoteSessionVersion !== versionBeforeLock &&
+    (status === 'authenticated' || status === 'anonymous')
+  ) {
+    return status
   }
 
   try {
-    const response = await authHttp.post<TokenResponse>('/auths/refresh', {
-      refreshToken: authCookie.data.refreshToken,
-    })
+    const response = await authHttp.post<SessionResponse>('/auth/refresh')
 
-    const cookieData: AuthStoreState = {
-      ...authCookie.data,
-      tempToken: null,
-      accessToken: response.data.data.accessToken,
-      refreshToken: response.data.data.refreshToken,
-      ...extractUserDataFromToken(response.data.data.accessToken),
+    await establishSession(response.data.data)
+
+    return 'authenticated'
+  } catch (error) {
+    if (!axios.isAxiosError(error)) throw error
+
+    // Jaringan putus atau server bermasalah: sesi belum tentu tidak valid.
+    if (!error.response || error.response.status >= 500) {
+      authStore.getState().markOffline()
+
+      return 'offline'
     }
 
-    await updateSession(cookieData)
+    // 401 refreshTokenInvalid/Reused atau 403 originNotAllowed.
+    authStore.getState().clear('anonymous')
 
-    return { ok: true, message: null, data: cookieData }
-  } catch (error) {
-    return { ok: false, message: toErrorMessage(error), data: null }
+    return 'anonymous'
   }
 }
 
-export async function signOutAction(): Promise<ActionResult<null>> {
-  const authCookie = getAuthCookie()
+let inflightRefresh: Promise<RefreshResult> | null = null
 
-  if (!authCookie) {
-    return { ok: false, message: 'Sesi tidak ditemukan', data: null }
+/**
+ * `POST /auth/refresh` memakai cookie HttpOnly. Single-flight di dalam tab
+ * (pemanggil bersamaan berbagi satu promise) dan lintas tab lewat
+ * `navigator.locks`.
+ */
+export function refreshSession(): Promise<RefreshResult> {
+  if (!inflightRefresh) {
+    const versionBeforeLock = remoteSessionVersion
+
+    inflightRefresh = withAuthLock(() =>
+      performRefresh(versionBeforeLock),
+    ).finally(() => {
+      inflightRefresh = null
+    })
   }
 
+  return inflightRefresh
+}
+
+/**
+ * `POST /auth/logout` lalu kosongkan sesi lokal. Sesi lokal tetap dikosongkan
+ * walau request gagal (offline); cookie akan kedaluwarsa sendiri.
+ */
+export async function signOutAction(): Promise<void> {
+  // Refresh yang sedang berjalan bisa memasang sesi lagi setelah logout.
+  if (inflightRefresh) await inflightRefresh
+
   try {
-    await authHttp.post('/auths/logout', {
-      refreshToken: authCookie.data.refreshToken,
-    })
+    await withAuthLock(() => authHttp.post('/auth/logout'))
   } catch {
-    // Logout lokal tetap dilanjutkan walau request ke server gagal.
+    // Diabaikan: keluar lokal tidak boleh gagal karena jaringan.
   } finally {
-    await clearAuthCookie()
+    authStore.getState().clear('anonymous')
+    authChannel?.postMessage({ type: 'signed-out' } satisfies AuthBroadcast)
   }
-
-  return { ok: true, message: null, data: null }
 }

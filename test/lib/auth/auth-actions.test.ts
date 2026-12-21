@@ -1,253 +1,401 @@
-import { AxiosError } from 'axios'
+import type {
+  AxiosError,
+  AxiosResponse,
+  InternalAxiosRequestConfig,
+} from 'axios'
 
 import {
+  AUTH_LOCK_NAME,
+  NETWORK_ERROR_MESSAGE,
   authHttp,
-  clearSession,
+  establishSession,
   loginAction,
-  refreshTokenAction,
+  refreshSession,
+  registerAction,
   signOutAction,
-  updateSession,
 } from '#/lib/auth'
-import {
-  clearAuthCookie,
-  getAuthCookie,
-  setAuthCookie,
-} from '#/lib/auth/cookies'
 import { authStore, defaultInitState } from '#/lib/auth/store'
+import { ApiError } from '#/lib/errors/api-error'
+import { getQueryClient } from '#/lib/query'
 
-jest.mock('#/lib/auth/cookies', () => ({
-  getAuthCookie: jest.fn(),
-  setAuthCookie: jest.fn(),
-  clearAuthCookie: jest.fn(),
-}))
+import { deferred, httpError, makeSession, networkError, ok } from './fixtures'
 
-const mockGetAuthCookie = getAuthCookie as jest.Mock
-const mockSetAuthCookie = setAuthCookie as jest.Mock
-const mockClearAuthCookie = clearAuthCookie as jest.Mock
+type Reply = AxiosResponse | AxiosError | Error
+type Route = (config: InternalAxiosRequestConfig) => Reply | Promise<Reply>
 
-function makeToken(payload: Record<string, unknown>) {
-  return `${btoa(JSON.stringify({ alg: 'HS256' }))}.${btoa(
-    JSON.stringify(payload),
-  )}.sig`
+let requests: Array<InternalAxiosRequestConfig> = []
+
+function serve(routes: Record<string, Route>) {
+  authHttp.defaults.adapter = async (config) => {
+    requests.push(config)
+
+    const reply = await routes[config.url ?? ''](config)
+
+    if (reply instanceof Error) throw reply
+
+    return reply
+  }
 }
 
-const loginPayload = {
-  is2Fa: false,
-  isSetupCompleted: true,
-  tempToken: null,
-  accessToken: makeToken({ role: 'superadmin', regionId: 3 }),
-  refreshToken: 'refresh-token',
+function seedCache() {
+  getQueryClient().setQueryData(['milik-sesi'], { rahasia: true })
 }
 
-describe('lib/auth actions', () => {
-  const postSpy = jest.spyOn(authHttp, 'post')
+function cacheSize() {
+  return getQueryClient().getQueryCache().getAll().length
+}
 
+const registerInput = {
+  email: 'budi@example.com',
+  username: 'budi',
+  password: 'rahasia123',
+  name: 'Budi',
+}
+
+describe('lib/auth', () => {
   beforeEach(() => {
-    jest.clearAllMocks()
+    requests = []
+    authStore.setState(defaultInitState)
+    getQueryClient().clear()
   })
 
-  describe('clearSession / updateSession', () => {
-    it('clearSession memanggil clearAuthCookie', async () => {
-      await clearSession()
+  it('authHttp mengirim cookie (withCredentials) ke API_URL', () => {
+    expect(authHttp.defaults.withCredentials).toBe(true)
+    expect(authHttp.defaults.baseURL).toBe(
+      'https://dev-api-e-boss.gamatecha.space/api/v1',
+    )
+  })
 
-      expect(mockClearAuthCookie).toHaveBeenCalledTimes(1)
-    })
-
-    it('updateSession menyimpan state ke cookie', async () => {
-      await updateSession(defaultInitState)
-
-      expect(mockSetAuthCookie).toHaveBeenCalledWith({
-        data: defaultInitState,
+  describe('registerAction / loginAction', () => {
+    it('register sukses: kirim body kontrak lalu pasang sesi di memori', async () => {
+      const session = makeSession('access-daftar')
+      serve({
+        '/auth/register': (config) => ok(config, { data: session }, 201),
       })
-    })
-  })
 
-  describe('loginAction', () => {
-    it('sukses: menyimpan sesi termasuk data user hasil decode JWT', async () => {
-      postSpy.mockResolvedValueOnce({ data: { data: loginPayload } })
+      const result = await registerAction(registerInput)
+
+      expect(JSON.parse(requests[0].data as string)).toEqual(registerInput)
+      expect(result).toEqual({ ok: true, data: session.user })
+      expect(authStore.getState()).toMatchObject({
+        accessToken: 'access-daftar',
+        user: session.user,
+        status: 'authenticated',
+      })
+      expect(authStore.getState().expiresAt).toBeGreaterThan(Date.now())
+    })
+
+    it('login mengirim identifier (email atau username) dan sandi', async () => {
+      serve({
+        '/auth/login': (config) => ok(config, { data: makeSession('access') }),
+      })
 
       const result = await loginAction({
-        username: 'budi',
+        identifier: 'budi',
         password: 'rahasia',
       })
 
-      expect(postSpy).toHaveBeenCalledWith('/auths/login', {
-        username: 'budi',
+      expect(JSON.parse(requests[0].data as string)).toEqual({
+        identifier: 'budi',
         password: 'rahasia',
       })
       expect(result.ok).toBe(true)
-      expect(result.data).toMatchObject({
-        accessToken: loginPayload.accessToken,
-        refreshToken: 'refresh-token',
-        userRole: 'superadmin',
-        userRegionId: 3,
+      expect(authStore.getState().accessToken).toBe('access')
+    })
+
+    it('401 invalidCredentials: pesan terlokalisasi, sesi tidak dipasang', async () => {
+      serve({
+        '/auth/login': (config) =>
+          httpError(config, 401, ['invalidCredentials']),
       })
-      expect(mockSetAuthCookie).toHaveBeenCalledWith({ data: result.data })
+
+      const result = await loginAction({ identifier: 'budi', password: 'x' })
+
+      expect(result).toMatchObject({
+        ok: false,
+        message: 'Email/username atau kata sandi salah.',
+      })
+      expect(!result.ok && result.error).toBeInstanceOf(ApiError)
+      expect(authStore.getState().status).toBe('unknown')
     })
 
-    it('gagal axios: mengembalikan pesan terlokalisasi', async () => {
-      postSpy.mockRejectedValueOnce(
-        new AxiosError(
-          'Unauthorized',
-          AxiosError.ERR_BAD_REQUEST,
-          undefined,
-          undefined,
-          {
-            status: 401,
-            statusText: 'Unauthorized',
-            headers: {},
-            config: {} as never,
-            data: {
-              type: 'unauthorized',
-              errors: [
-                { attr: null, detail: 'Ups', code: 'invalidCredentials' },
-              ],
-              timestamp: '2026-10-24T00:00:00.000Z',
-            },
-          } as never,
-        ),
+    it('409 email dan username bentrok sekaligus: dua error diteruskan', async () => {
+      serve({
+        '/auth/register': (config) =>
+          httpError(config, 409, ['emailTaken', 'usernameTaken']),
+      })
+
+      const result = await registerAction(registerInput)
+
+      expect(result.ok).toBe(false)
+      if (result.ok) return
+      expect(result.message).toBe(
+        'Email sudah terdaftar. Username sudah dipakai.',
       )
-
-      const result = await loginAction({ username: 'budi', password: 'x' })
-
-      expect(result.ok).toBe(false)
-      expect(result.message).toEqual(['Email/username atau kata sandi salah.'])
-      expect(result.data).toBeNull()
-      expect(mockSetAuthCookie).not.toHaveBeenCalled()
+      expect(result.error.isConflict()).toBe(true)
+      expect(result.error.getErrorCodes()).toEqual([
+        'emailTaken',
+        'usernameTaken',
+      ])
     })
 
-    it('gagal non-axios: message null', async () => {
-      postSpy.mockRejectedValueOnce(new Error('kabel lepas'))
+    it('429 throttle memakai pesan tooManyRequests', async () => {
+      serve({
+        '/auth/login': (config) => httpError(config, 429, ['tooManyRequests']),
+      })
 
-      const result = await loginAction({ username: 'budi', password: 'x' })
+      const result = await loginAction({ identifier: 'budi', password: 'x' })
 
-      expect(result.ok).toBe(false)
-      expect(result.message).toBeNull()
+      expect(result).toMatchObject({
+        ok: false,
+        message: 'Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.',
+      })
+    })
+
+    it('tanpa respons (offline): pesan jaringan', async () => {
+      serve({ '/auth/login': (config) => networkError(config) })
+
+      const result = await loginAction({ identifier: 'budi', password: 'x' })
+
+      expect(result).toMatchObject({
+        ok: false,
+        message: NETWORK_ERROR_MESSAGE,
+      })
+    })
+
+    it('error non-axios (bug) tidak ditelan', async () => {
+      serve({ '/auth/login': () => new TypeError('bug') })
+
+      await expect(
+        loginAction({ identifier: 'budi', password: 'x' }),
+      ).rejects.toThrow('bug')
     })
   })
 
-  describe('refreshTokenAction', () => {
-    it('tanpa cookie: gagal dengan pesan sesi', async () => {
-      mockGetAuthCookie.mockReturnValueOnce(undefined)
-
-      const result = await refreshTokenAction()
-
-      expect(result).toEqual({
-        ok: false,
-        message: 'Sesi tidak ditemukan',
-        data: null,
-      })
-      expect(postSpy).not.toHaveBeenCalled()
-    })
-
-    it('sukses: token baru disimpan dan tempToken dikosongkan', async () => {
-      const oldRefresh = 'refresh-lama'
-
-      mockGetAuthCookie.mockReturnValueOnce({
-        data: { ...defaultInitState, refreshToken: oldRefresh },
-      })
-      postSpy.mockResolvedValueOnce({
-        data: {
-          data: {
-            accessToken: makeToken({ role: 'operator', regionId: null }),
-            refreshToken: 'refresh-baru',
-          },
-        },
+  describe('refreshSession', () => {
+    it('sukses: POST /auth/refresh tanpa body lalu pasang sesi', async () => {
+      serve({
+        '/auth/refresh': (config) => ok(config, { data: makeSession('baru') }),
       })
 
-      const result = await refreshTokenAction()
+      await expect(refreshSession()).resolves.toBe('authenticated')
 
-      expect(postSpy).toHaveBeenCalledWith('/auths/refresh', {
-        refreshToken: oldRefresh,
-      })
-      expect(result.ok).toBe(true)
-      expect(result.data).toMatchObject({
-        accessToken: expect.any(String),
-        refreshToken: 'refresh-baru',
-        tempToken: null,
-        userRole: 'operator',
-        userRegionId: null,
+      expect(requests[0].method).toBe('post')
+      expect(requests[0].data).toBeUndefined()
+      expect(authStore.getState()).toMatchObject({
+        accessToken: 'baru',
+        status: 'authenticated',
       })
     })
 
-    it('gagal axios: mengembalikan pesan terlokalisasi', async () => {
-      mockGetAuthCookie.mockReturnValueOnce({
-        data: { ...defaultInitState, refreshToken: 'refresh-lama' },
+    it.each([
+      [401, 'refreshTokenInvalid'],
+      [401, 'refreshTokenReused'],
+      [403, 'originNotAllowed'],
+    ])(
+      '%i %s: sesi dan cache query dikosongkan (anonymous)',
+      async (status, code) => {
+        authStore.getState().setSession(makeSession('lama'))
+        seedCache()
+        serve({
+          '/auth/refresh': (config) => httpError(config, status, [code]),
+        })
+
+        await expect(refreshSession()).resolves.toBe('anonymous')
+
+        expect(authStore.getState()).toMatchObject({
+          ...defaultInitState,
+          status: 'anonymous',
+        })
+        expect(cacheSize()).toBe(0)
+      },
+    )
+
+    it.each([
+      ['tanpa respons', networkError],
+      ['503', (config: InternalAxiosRequestConfig) => httpError(config, 503)],
+    ])(
+      '%s: status offline, pengguna dan cache dipertahankan',
+      async (_label, reply) => {
+        const session = makeSession('lama')
+        authStore.getState().setSession(session)
+        seedCache()
+        serve({ '/auth/refresh': reply })
+
+        await expect(refreshSession()).resolves.toBe('offline')
+
+        expect(authStore.getState()).toMatchObject({
+          accessToken: null,
+          user: session.user,
+          status: 'offline',
+        })
+        expect(cacheSize()).toBe(1)
+      },
+    )
+
+    it('single-flight: pemanggil bersamaan berbagi satu request', async () => {
+      const gate = deferred<Reply>()
+      serve({ '/auth/refresh': () => gate.promise })
+
+      const first = refreshSession()
+      const second = refreshSession()
+
+      expect(second).toBe(first)
+      gate.resolve(
+        ok({} as InternalAxiosRequestConfig, { data: makeSession('a') }),
+      )
+      await expect(Promise.all([first, second])).resolves.toEqual([
+        'authenticated',
+        'authenticated',
+      ])
+      expect(requests).toHaveLength(1)
+
+      // Setelah selesai, panggilan berikutnya membuat request baru.
+      serve({
+        '/auth/refresh': (config) => ok(config, { data: makeSession('b') }),
       })
-      postSpy.mockRejectedValueOnce(
-        new AxiosError(
-          'Unauthorized',
-          AxiosError.ERR_BAD_REQUEST,
-          undefined,
-          undefined,
-          {
-            status: 401,
-            statusText: 'Unauthorized',
-            headers: {},
-            config: {} as never,
-            data: {
-              type: 'unauthorized',
-              errors: [
-                { attr: null, detail: null, code: 'refreshTokenInvalid' },
-              ],
-              timestamp: '2026-10-24T00:00:00.000Z',
-            },
-          } as never,
-        ),
+      await refreshSession()
+      expect(requests).toHaveLength(2)
+    })
+
+    it('error non-axios dilempar dan single-flight dilepas', async () => {
+      serve({ '/auth/refresh': () => new TypeError('bug') })
+
+      await expect(refreshSession()).rejects.toThrow('bug')
+
+      serve({
+        '/auth/refresh': (config) => ok(config, { data: makeSession('a') }),
+      })
+      await expect(refreshSession()).resolves.toBe('authenticated')
+    })
+
+    describe('navigator.locks', () => {
+      const request = jest.fn((_name: string, task: () => Promise<unknown>) =>
+        task(),
       )
 
-      const result = await refreshTokenAction()
+      beforeEach(() => {
+        request.mockClear()
+        Object.defineProperty(navigator, 'locks', {
+          configurable: true,
+          value: { request },
+        })
+      })
 
-      expect(result.ok).toBe(false)
-      expect(result.message).toEqual(['Sesi berakhir. Silakan masuk lagi.'])
+      afterEach(() => {
+        Reflect.deleteProperty(navigator, 'locks')
+      })
+
+      it('refresh dan logout dijalankan di bawah Web Lock yang sama', async () => {
+        serve({
+          '/auth/refresh': (config) => ok(config, { data: makeSession('a') }),
+          '/auth/logout': (config) => ok(config, null, 204),
+        })
+
+        await refreshSession()
+        await signOutAction()
+
+        expect(request.mock.calls.map(([name]) => name)).toEqual([
+          AUTH_LOCK_NAME,
+          AUTH_LOCK_NAME,
+        ])
+      })
     })
   })
 
   describe('signOutAction', () => {
-    it('tanpa cookie: gagal dengan pesan sesi', async () => {
-      mockGetAuthCookie.mockReturnValueOnce(undefined)
+    it('POST /auth/logout lalu kosongkan sesi dan cache', async () => {
+      authStore.getState().setSession(makeSession('access'))
+      seedCache()
+      serve({ '/auth/logout': (config) => ok(config, null, 204) })
 
-      const result = await signOutAction()
+      await signOutAction()
 
-      expect(result).toEqual({
-        ok: false,
-        message: 'Sesi tidak ditemukan',
-        data: null,
-      })
-      expect(postSpy).not.toHaveBeenCalled()
+      expect(requests.map((config) => config.url)).toEqual(['/auth/logout'])
+      expect(authStore.getState().status).toBe('anonymous')
+      expect(authStore.getState().accessToken).toBeNull()
+      expect(cacheSize()).toBe(0)
     })
 
-    it('sukses: logout ke server lalu hapus cookie', async () => {
-      mockGetAuthCookie.mockReturnValueOnce({
-        data: { ...defaultInitState, refreshToken: 'refresh' },
-      })
-      postSpy.mockResolvedValueOnce({ data: {} })
+    it('request logout gagal (offline) tetap keluar secara lokal', async () => {
+      authStore.getState().setSession(makeSession('access'))
+      serve({ '/auth/logout': (config) => networkError(config) })
 
-      const result = await signOutAction()
+      await expect(signOutAction()).resolves.toBeUndefined()
 
-      expect(postSpy).toHaveBeenCalledWith('/auths/logout', {
-        refreshToken: 'refresh',
-      })
-      expect(result.ok).toBe(true)
-      expect(mockClearAuthCookie).toHaveBeenCalledTimes(1)
+      expect(authStore.getState().status).toBe('anonymous')
     })
 
-    it('request logout gagal tetap menghapus cookie lokal', async () => {
-      mockGetAuthCookie.mockReturnValueOnce({
-        data: { ...defaultInitState, refreshToken: 'refresh' },
+    it('menunggu refresh yang berjalan agar sesi tidak terpasang lagi', async () => {
+      const gate = deferred<Reply>()
+      serve({
+        '/auth/refresh': () => gate.promise,
+        '/auth/logout': (config) => ok(config, null, 204),
       })
-      postSpy.mockRejectedValueOnce(new Error('server mati'))
 
-      const result = await signOutAction()
+      const refreshing = refreshSession()
+      const signingOut = signOutAction()
 
-      expect(result.ok).toBe(true)
-      expect(mockClearAuthCookie).toHaveBeenCalledTimes(1)
+      gate.resolve(
+        ok({} as InternalAxiosRequestConfig, { data: makeSession('a') }),
+      )
+      await Promise.all([refreshing, signingOut])
+
+      expect(requests.map((config) => config.url)).toEqual([
+        '/auth/refresh',
+        '/auth/logout',
+      ])
+      expect(authStore.getState().status).toBe('anonymous')
     })
   })
 
-  it('authStore tetap utuh sebagai ekspor pendamping', () => {
-    authStore.getState().setAccessToken('x')
-    expect(authStore.getState().accessToken).toBe('x')
-    authStore.getState().clearAll()
+  describe('establishSession', () => {
+    it('pengguna berbeda dari sesi sebelumnya: cache query dikosongkan', async () => {
+      authStore.getState().setSession(makeSession('a', { id: 'user-a' }))
+      authStore.getState().markOffline()
+      seedCache()
+
+      await establishSession(makeSession('b', { id: 'user-b' }))
+
+      expect(cacheSize()).toBe(0)
+      expect(authStore.getState().user?.id).toBe('user-b')
+    })
+
+    it('pengguna sama: cache dipertahankan', async () => {
+      authStore.getState().setSession(makeSession('a'))
+      seedCache()
+
+      await establishSession(makeSession('b'))
+
+      expect(cacheSize()).toBe(1)
+    })
+  })
+
+  it('token tidak pernah ditulis ke cookie, localStorage, atau sessionStorage', async () => {
+    const setItem = jest.spyOn(Storage.prototype, 'setItem')
+    const setCookie = jest.spyOn(document, 'cookie', 'set')
+
+    serve({
+      '/auth/register': (config) =>
+        ok(config, { data: makeSession('t1') }, 201),
+      '/auth/login': (config) => ok(config, { data: makeSession('t2') }),
+      '/auth/refresh': (config) => ok(config, { data: makeSession('t3') }),
+      '/auth/logout': (config) => ok(config, null, 204),
+    })
+
+    await registerAction(registerInput)
+    await loginAction({ identifier: 'budi@example.com', password: 'x' })
+    await refreshSession()
+    expect(authStore.getState().accessToken).toBe('t3')
+    await signOutAction()
+
+    expect(setItem).not.toHaveBeenCalled()
+    expect(setCookie).not.toHaveBeenCalled()
+    expect(document.cookie).toBe('')
+    expect(localStorage).toHaveLength(0)
+    expect(sessionStorage).toHaveLength(0)
+
+    setItem.mockRestore()
+    setCookie.mockRestore()
   })
 })

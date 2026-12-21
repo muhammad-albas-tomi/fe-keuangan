@@ -1,320 +1,196 @@
-import { AxiosError } from 'axios'
-import type { AxiosResponse } from 'axios'
+import type { AxiosResponse, InternalAxiosRequestConfig } from 'axios'
 
-import { api, handleLogout, navigation } from '#/lib/axios'
+import { authHttp } from '#/lib/auth'
 import { authStore, defaultInitState } from '#/lib/auth/store'
+import { api, navigation, signInHref } from '#/lib/axios'
+import { ApiError } from '#/lib/errors/api-error'
 import { getQueryClient } from '#/lib/query'
 
-const mockRefreshTokenAction = jest.fn()
-const mockSignOutAction = jest.fn()
-const mockUpdateSession = jest.fn()
+import {
+  deferred,
+  httpError,
+  makeSession,
+  networkError,
+  ok,
+} from '../auth/fixtures'
 
-jest.mock('#/lib/auth', () => ({
-  refreshTokenAction: (...args: unknown[]) => mockRefreshTokenAction(...args),
-  signOutAction: (...args: unknown[]) => mockSignOutAction(...args),
-  updateSession: (...args: unknown[]) => mockUpdateSession(...args),
-}))
+let validToken = 'access-baru'
+let refreshCalls = 0
+let refreshReply: (
+  config: InternalAxiosRequestConfig,
+) => AxiosResponse | Error | Promise<AxiosResponse | Error>
+let seenAuth: Array<unknown> = []
 
-jest.mock('#/lib/query', () => {
-  const queryClient = { clear: jest.fn() }
-
-  return { getQueryClient: () => queryClient }
-})
-
-function flushAsync() {
-  return new Promise((resolve) => setTimeout(resolve, 0))
-}
-
-function makeUnauthorizedError(config: unknown) {
-  return new AxiosError(
-    'Unauthorized',
-    AxiosError.ERR_BAD_REQUEST,
-    config as never,
-    {},
-    {
-      status: 401,
-      statusText: 'Unauthorized',
-      headers: {},
-      config: config as never,
-      data: {
-        type: 'unauthorized',
-        errors: [{ attr: null, detail: 'Token berlaku', code: null }],
-        timestamp: '2026-10-24T00:00:00.000Z',
-      },
-    } as AxiosResponse,
-  )
-}
-
-function makeUnauthorizedResponseData() {
-  return {
-    type: 'unauthorized',
-    errors: [{ attr: null, detail: 'Token berlaku', code: null }],
-    timestamp: '2026-10-24T00:00:00.000Z',
-  }
-}
-
-function installAdapter(
-  handler: (input: { headers: Record<string, unknown>; url?: string }) => {
-    status: number
-    data?: unknown
-  },
+function serveApi(
+  before: (config: InternalAxiosRequestConfig) => void = () => undefined,
 ) {
   api.defaults.adapter = async (config) => {
-    const result = handler({
-      headers: config.headers,
-      url: config.url,
-    })
+    seenAuth.push(config.headers.Authorization)
+    before(config)
 
-    if (result.status !== 200) {
-      throw makeUnauthorizedError(config)
+    if (config.url === '/terlarang') throw httpError(config, 403)
+    if (config.headers.Authorization !== `Bearer ${validToken}`) {
+      throw httpError(config, 401, ['tokenInvalid'])
     }
 
-    return {
-      data: result.data ?? { ok: true },
-      status: 200,
-      statusText: 'OK',
-      headers: {},
-      config,
-    }
+    return ok(config, { url: config.url })
   }
+}
+
+function refreshWith(token: string) {
+  return (config: InternalAxiosRequestConfig) =>
+    ok(config, { data: makeSession(token) })
 }
 
 describe('lib/axios interceptor', () => {
+  let toSignIn: jest.SpyInstance
+
   beforeEach(() => {
-    jest.clearAllMocks()
-    authStore.getState().clearAll()
-    delete api.defaults.headers.common['Authorization']
-    jest.spyOn(navigation, 'toSignIn').mockImplementation(() => undefined)
-  })
+    validToken = 'access-baru'
+    refreshCalls = 0
+    seenAuth = []
+    refreshReply = refreshWith('access-baru')
+    authStore.setState(defaultInitState)
+    getQueryClient().clear()
+    toSignIn = jest
+      .spyOn(navigation, 'toSignIn')
+      .mockImplementation(() => undefined)
+    authHttp.defaults.adapter = async (config) => {
+      refreshCalls++
 
-  it('menyuntikkan header Authorization dari store', async () => {
-    authStore.getState().setAccessToken('token-rahasia')
+      const reply = await refreshReply(config)
 
-    let seenAuth: unknown
-    installAdapter(({ headers }) => {
-      seenAuth = headers['Authorization']
+      if (reply instanceof Error) throw reply
 
-      return { status: 200 }
-    })
-
-    await api.get('/halo')
-
-    expect(seenAuth).toBe('Bearer token-rahasia')
-  })
-
-  it('tanpa token tidak menambahkan header Authorization', async () => {
-    let seenHeaders: Record<string, unknown> = {}
-    installAdapter(({ headers }) => {
-      seenHeaders = headers
-
-      return { status: 200 }
-    })
-
-    await api.get('/halo')
-
-    expect(seenHeaders['Authorization']).toBeUndefined()
-  })
-
-  it('401 memicu refresh lalu retry dengan token baru', async () => {
-    authStore.getState().setAccessToken('access-lama')
-    authStore.getState().setRefreshToken('refresh-lama')
-
-    let call = 0
-    const seenAuth: unknown[] = []
-    api.defaults.adapter = async (config) => {
-      call++
-      seenAuth.push(
-        (config.headers as unknown as Record<string, unknown>)['Authorization'],
-      )
-
-      if (call === 1) {
-        throw makeUnauthorizedError(config)
-      }
-
-      return {
-        data: { ok: true },
-        status: 200,
-        statusText: 'OK',
-        headers: {},
-        config,
-      }
+      return reply
     }
+    serveApi()
+  })
 
-    mockRefreshTokenAction.mockResolvedValueOnce({
-      ok: true,
-      message: null,
-      data: {
-        ...defaultInitState,
-        accessToken: 'access-baru',
-        refreshToken: 'refresh-baru',
-        is2Fa: false,
-        tempToken: null,
-        isSetupCompleted: true,
-      },
-    })
+  afterEach(() => {
+    toSignIn.mockRestore()
+  })
+
+  it('tanpa token di memori tidak mengirim header Authorization', async () => {
+    // Tanpa token: header tidak dikirim; 401 memulihkan sesi lewat refresh.
+    await api.get('/halo')
+
+    expect(seenAuth).toEqual([undefined, 'Bearer access-baru'])
+  })
+
+  it('401 → refresh sekali → ulangi request dengan token baru', async () => {
+    authStore.getState().setSession(makeSession('access-lama'))
 
     const response = await api.get('/terlindungi')
 
-    expect(response.status).toBe(200)
-    expect(mockRefreshTokenAction).toHaveBeenCalledTimes(1)
+    expect(response.data).toEqual({ url: '/terlindungi' })
+    expect(refreshCalls).toBe(1)
     expect(seenAuth).toEqual(['Bearer access-lama', 'Bearer access-baru'])
-    expect(authStore.getState().accessToken).toBe('access-baru')
-    expect(authStore.getState().refreshToken).toBe('refresh-baru')
-    expect(mockUpdateSession).toHaveBeenCalledWith(
-      expect.objectContaining({
-        accessToken: 'access-baru',
-        refreshToken: 'refresh-baru',
-        tempToken: null,
-        userRole: null,
-        userRegionId: null,
+    expect(toSignIn).not.toHaveBeenCalled()
+  })
+
+  it('dua 401 bersamaan hanya memicu satu refresh', async () => {
+    authStore.getState().setSession(makeSession('access-lama'))
+    const gate = deferred<AxiosResponse>()
+    refreshReply = () => gate.promise
+
+    const both = Promise.all([api.get('/satu'), api.get('/dua')])
+
+    // Batas task (bukan jeda waktu): semua microtask selesai, jadi kedua
+    // request sudah mendapat 401 dan sedang menunggu refresh sebelum gate dibuka.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(seenAuth).toEqual(['Bearer access-lama', 'Bearer access-lama'])
+    gate.resolve(
+      ok({} as InternalAxiosRequestConfig, {
+        data: makeSession('access-baru'),
       }),
     )
+
+    const [a, b] = await both
+
+    expect(refreshCalls).toBe(1)
+    expect(a.data).toEqual({ url: '/satu' })
+    expect(b.data).toEqual({ url: '/dua' })
   })
 
-  it('request konkuren saat refresh diantrekan lalu diproses dengan token baru', async () => {
-    authStore.getState().setRefreshToken('refresh-lama')
+  it('refresh ditolak: sesi dan cache dikosongkan lalu ke /sign-in?redirect=', async () => {
+    authStore.getState().setSession(makeSession('access-lama'))
+    getQueryClient().setQueryData(['milik-sesi'], 1)
+    refreshReply = (config) => httpError(config, 401, ['refreshTokenReused'])
+    window.history.replaceState(null, '', '/akun?tab=arsip')
 
-    let call = 0
-    api.defaults.adapter = async (config) => {
-      call++
-      const auth = (config.headers as unknown as Record<string, unknown>)[
-        'Authorization'
-      ]
-
-      if (call <= 2 || auth !== 'Bearer access-baru') {
-        throw makeUnauthorizedError(config)
-      }
-
-      return {
-        data: { call },
-        status: 200,
-        statusText: 'OK',
-        headers: {},
-        config,
-      }
-    }
-
-    mockRefreshTokenAction.mockImplementation(async () => {
-      authStore.getState().setAccessToken('access-baru')
-
-      return {
-        ok: true,
-        message: null,
-        data: {
-          ...defaultInitState,
-          accessToken: 'access-baru',
-          refreshToken: 'refresh-baru',
-        },
-      }
+    await expect(api.get('/terlindungi')).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 401,
     })
 
-    const [a, b] = await Promise.all([api.get('/satu'), api.get('/dua')])
-
-    expect(mockRefreshTokenAction).toHaveBeenCalledTimes(1)
-    expect(a.status).toBe(200)
-    expect(b.status).toBe(200)
-  })
-
-  it('401 tanpa refresh token memicu logout', async () => {
-    installAdapter(() => ({ status: 401 }))
-
-    mockSignOutAction.mockResolvedValueOnce({ ok: true })
-
-    await expect(api.get('/terlindungi')).rejects.toThrow(
-      'No refresh token available',
-    )
-    await flushAsync()
-
-    expect(mockSignOutAction).toHaveBeenCalledTimes(1)
-    expect(authStore.getState().accessToken).toBeNull()
-    expect(navigation.toSignIn).toHaveBeenCalled()
-  })
-
-  it('refresh gagal memicu logout dan melempar error', async () => {
-    authStore.getState().setRefreshToken('refresh-lama')
-
-    installAdapter(() => ({ status: 401 }))
-
-    mockRefreshTokenAction.mockResolvedValueOnce({
-      ok: false,
-      message: 'Refresh token tidak valid.',
-      data: null,
+    expect(refreshCalls).toBe(1)
+    expect(authStore.getState()).toMatchObject({
+      ...defaultInitState,
+      status: 'anonymous',
     })
-    mockSignOutAction.mockResolvedValueOnce({ ok: true })
+    expect(getQueryClient().getQueryCache().getAll()).toHaveLength(0)
+    expect(toSignIn).toHaveBeenCalledWith({ redirect: '/akun?tab=arsip' })
 
-    await expect(api.get('/terlindungi')).rejects.toThrow(
-      'Refresh token tidak valid.',
-    )
-    await flushAsync()
-
-    expect(mockSignOutAction).toHaveBeenCalledTimes(1)
-    expect(navigation.toSignIn).toHaveBeenCalled()
+    window.history.replaceState(null, '', '/')
   })
 
-  it('data refresh berbentuk null dianggap gagal', async () => {
-    authStore.getState().setRefreshToken('refresh-lama')
+  it('refresh gagal karena jaringan: sesi dikosongkan lalu ke /sign-in?offline=1', async () => {
+    authStore.getState().setSession(makeSession('access-lama'))
+    refreshReply = (config) => networkError(config)
 
-    installAdapter(() => ({ status: 401 }))
+    await expect(api.get('/terlindungi')).rejects.toBeInstanceOf(ApiError)
 
-    mockRefreshTokenAction.mockResolvedValueOnce({
-      ok: false,
-      message: ['Kredensial sudah kedaluwarsa.'],
-      data: null,
+    expect(authStore.getState()).toMatchObject({
+      accessToken: null,
+      user: null,
+      status: 'offline',
     })
-    mockSignOutAction.mockResolvedValueOnce({ ok: true })
-
-    await expect(api.get('/terlindungi')).rejects.toThrow(
-      'Kredensial sudah kedaluwarsa.',
-    )
-    await flushAsync()
+    expect(toSignIn).toHaveBeenCalledWith({ offline: 1 })
   })
 
-  it('error non-401 ditolak sebagai ApiError tanpa refresh', async () => {
-    api.defaults.adapter = async (config) => {
-      throw new AxiosError(
-        'Forbidden',
-        AxiosError.ERR_BAD_REQUEST,
-        config as never,
-        {},
-        {
-          status: 403,
-          statusText: 'Forbidden',
-          headers: {},
-          config: config as never,
-          data: {
-            type: 'forbidden',
-            errors: [
-              { attr: null, detail: null, code: 'INSUFFICIENT_PERMISSIONS' },
-            ],
-            timestamp: '2026-10-24T00:00:00.000Z',
-          },
-        } as AxiosResponse,
-      )
-    }
+  it('401 lagi setelah diulang tidak memicu refresh kedua', async () => {
+    authStore.getState().setSession(makeSession('access-lama'))
+    validToken = 'tidak-pernah-cocok'
+
+    await expect(api.get('/terlindungi')).rejects.toMatchObject({
+      status: 401,
+    })
+
+    expect(refreshCalls).toBe(1)
+    expect(seenAuth).toHaveLength(2)
+  })
+
+  it('token sudah diganti refresh lain sejak request dikirim: ulangi tanpa refresh', async () => {
+    authStore.getState().setSession(makeSession('access-lama'))
+    serveApi(() => {
+      authStore.getState().setSession(makeSession('access-baru'))
+    })
+
+    await expect(api.get('/terlindungi')).resolves.toMatchObject({
+      status: 200,
+    })
+
+    expect(refreshCalls).toBe(0)
+    expect(seenAuth).toEqual(['Bearer access-lama', 'Bearer access-baru'])
+  })
+
+  it('error non-401 diteruskan sebagai ApiError tanpa refresh', async () => {
+    authStore.getState().setSession(makeSession('access-baru'))
 
     await expect(api.get('/terlarang')).rejects.toMatchObject({
       name: 'ApiError',
       status: 403,
     })
 
-    expect(mockRefreshTokenAction).not.toHaveBeenCalled()
+    expect(refreshCalls).toBe(0)
   })
 
-  it('handleLogout membersihkan store dan redirect ke sign-in', async () => {
-    authStore.getState().setAccessToken('masih-ada')
-    mockSignOutAction.mockResolvedValueOnce({ ok: true })
-
-    const queryClient = getQueryClient()
-
-    await handleLogout()
-
-    expect(mockSignOutAction).toHaveBeenCalledTimes(1)
-    expect(authStore.getState().accessToken).toBeNull()
-    expect(queryClient.clear).toHaveBeenCalled()
-    expect(navigation.toSignIn).toHaveBeenCalled()
-  })
-
-  it('data respons 401 tetap terstruktur untuk ApiError downstream', () => {
-    expect(makeUnauthorizedResponseData().type).toBe('unauthorized')
+  it('signInHref menyusun query redirect/offline', () => {
+    expect(signInHref({})).toBe('/sign-in')
+    expect(signInHref({ redirect: '/akun?tab=arsip' })).toBe(
+      '/sign-in?redirect=%2Fakun%3Ftab%3Darsip',
+    )
+    expect(signInHref({ offline: 1 })).toBe('/sign-in?offline=1')
   })
 })
