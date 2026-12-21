@@ -22,7 +22,33 @@ const engineFns = engine as unknown as Record<
   (input: unknown) => unknown
 >
 
+// Fungsi publik engine. Fungsi baru di sumber kanonik wajib didaftarkan di sini
+// dan punya kasus di fixtures, supaya paritas FE tidak diam-diam melewatkannya.
+const ENGINE_FUNCTIONS = [
+  'dailyLimit',
+  'dailySnapshot',
+  'flexibleFund',
+  'periodAfter',
+  'periodFor',
+  'periodProgress',
+  'savingsNeed',
+  'toLocalDate',
+]
+
 describe('paritas engine batas harian', () => {
+  it('semua fungsi engine terdaftar dan punya kasus fixtures', () => {
+    const exported = Object.entries(engineFns)
+      .filter(([, value]) => typeof value === 'function')
+      .map(([name]) => name)
+      .sort()
+
+    expect(exported).toEqual(ENGINE_FUNCTIONS)
+
+    const covered = new Set(fixtures.cases.map((c) => c.fn))
+
+    expect(ENGINE_FUNCTIONS.filter((name) => !covered.has(name))).toEqual([])
+  })
+
   it('ENGINE_SHA256 cocok dengan budget-engine.ts dan fixtures.json', () => {
     const recorded = new Map(
       readFileSync(join(ENGINE_DIR, 'ENGINE_SHA256'), 'utf8')
