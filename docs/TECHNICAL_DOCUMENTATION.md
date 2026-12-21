@@ -201,29 +201,118 @@ Tidak ada gerbang kunci di aplikasi (D-26); data lokal dan access token di memor
   - `listNeedsAttention()`: `conflict` dan `rejected`, terlama dulu.
   - `dismiss(clientId)`: membuang operasi `conflict`/`rejected` yang sudah dilihat pengguna. `false` untuk status lain.
 - `conflict` dan `rejected` disimpan sampai pengguna menutupnya (`dismiss`). Aturan penggabungan klien dan alur UI ada di sprint2-breakdown §3.4.
+- Pemanggil `markResult`: runner (§4.8) memanggil `pruneAcknowledged()` dan `notifyDataChanged('outbox')` setelahnya; operasi yang sudah dikonfirmasi tidak menumpuk di outbox.
 
 ### 4.8 Runner sinkron (`src/lib/sync/runner.ts`)
 
-- `createSyncRunner({ push, isOnline, isAuthenticated, baseDelayMs?, maxDelayMs?, batchSize? })` → `{ run, start, stop, getRetryDelay }`.
-  - `push(operations)` mengirim batch dan mengembalikan `{ clientId, status, error? }[]`. Melempar bila request gagal. Implementasi transaksi diisi di Sprint 2. **Di Sprint 1 runner belum dinyalakan.**
+- `createSyncRunner({ push, pull?, isOnline, isAuthenticated, baseDelayMs?, maxDelayMs?, batchSize? })` → `{ run, start, stop, getRetryDelay }`. Runner tidak tahu API: `push(operations)` mengirim batch dan mengembalikan `{ clientId, status, error? }[]` (melempar bila request gagal), `pull()` menarik perubahan server (melempar bila gagal). Transport transaksi ada di §4.9.
   - `start()` memasang pemicu `online` dan `visibilitychange` (saat `visible`), lalu menjalankan sekali. `stop()` melepas pemicu dan membatalkan retry. `run()` adalah pemicu manual dan tidak pernah reject.
-- Hanya berjalan bila `isAuthenticated() && isOnline()` (D-18: sinkron menunggu refresh berhasil). Kondisi dicek ulang di antara batch, jadi keluar di tengah sinkron menghentikan pengiriman batch berikutnya.
-- Alur satu putaran: `requeueSending` → ulangi { `listPending(batchSize)` → `markSending` → `push` → `markResult` } sampai antrean kosong. Operasi tanpa balasan dianggap gagal.
+- Hanya berjalan bila `isAuthenticated() && isOnline()` (D-18: sinkron menunggu refresh berhasil). Kondisi dicek ulang di antara batch dan sebelum `pull`, jadi keluar di tengah sinkron menghentikan batch dan tarikan berikutnya.
+- Alur satu putaran: `requeueSending` → ulangi { `listPending(batchSize)` → `markSending` → `push` → `markResult` → `pruneAcknowledged` → `notifyDataChanged('outbox')` } sampai antrean kosong → `pull`.
+  - Operasi tanpa balasan dianggap gagal: yang dibalas tetap disimpan, sisanya kembali `pending` dengan `lastError`, lalu backoff.
+  - `pull` jalan di setiap putaran (juga saat antrean kosong) dan **tidak pernah mendahului push**. Push yang gagal melewatkan `pull`.
+  - `conflict` dan `rejected` tidak dibuang dan tidak dikirim ulang; mereka menunggu pengguna (`dismiss`, §4.7).
 - **Single-flight:**
-  - Dalam satu tab, pemicu selama sinkron berjalan tidak memulai push kedua. Pemicu itu menambah satu putaran setelah putaran berjalan selesai, agar operasi yang baru diantre ikut terkirim.
+  - Dalam satu tab, pemicu selama sinkron berjalan tidak memulai push kedua. Pemicu itu menambah satu putaran (push dan pull) setelah putaran berjalan selesai, agar operasi yang baru diantre ikut terkirim.
   - Lintas tab memakai `navigator.locks` (`batas-harian:sync`, `ifAvailable`). Tab yang tidak mendapat kunci melewatkan gilirannya. Tanpa Web Locks, hanya single-flight per tab; pengiriman ganda lintas tab ditangani server lewat `duplicate`.
-- **Backoff:** setiap kegagalan menjadwalkan retry `min(baseDelayMs · 2^(n−1), maxDelayMs)` (bawaan 1 detik s.d. 5 menit). Hitungan direset hanya bila putaran benar-benar berjalan dan berhasil; kalah kunci lintas tab tidak mereset backoff dan tidak menjadwalkan retry. Retry yang jatuh saat offline atau belum login dilewati; event `online` memicu lagi.
+- **Backoff:** setiap kegagalan (push atau pull) menjadwalkan retry `min(baseDelayMs · 2^(n−1), maxDelayMs)` (bawaan 1 detik s.d. 5 menit). Hitungan direset hanya bila putaran benar-benar berjalan dan berhasil; kalah kunci lintas tab tidak mereset backoff dan tidak menjadwalkan retry. Retry yang jatuh saat offline atau belum login dilewati; event `online` memicu lagi.
 
-### 4.9 Catatan tes IndexedDB
+### 4.9 Sinkron transaksi (`src/lib/sync/`, D-17, kontrak §3.3 #21–#22 dan §3.4)
 
-`fake-indexeddb` butuh `structuredClone`, yang tidak tersedia di jsdom. Tes IndexedDB mengimpor `test/lib/db/structured-clone.ts` (shim `node:v8`) sebelum `import 'fake-indexeddb/auto'` per file. Environment `node` tidak dipakai karena `test/setup.ts` mengakses `window`.
+| File                      | Isi                                                                                                                        |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `transactions-api.ts`     | `toSyncOperation`, `pushTransactions` (`POST /sync/transactions`), `fetchTransactionsPage` (`GET`), `SessionChangedError`. |
+| `mirror.ts`               | `upsertTransactions(rows)`: upsert ke store `transactions` bila `incoming.version ≥ local.version`, satu transaksi IDB.    |
+| `transactions-sync.ts`    | `pullTransactions()` dan `createTransactionSyncRunner()` (menyambung push, pull, `authStore`, `navigator.onLine`).         |
+| `status.ts`               | `useSyncStatus()`, `readSyncStatus()`, `markSynced()`, kunci kv `sync.transactions.lastSyncedAt`.                          |
+| `use-transaction-sync.ts` | `useTransactionSync()`, dipasang di `AuthenticatedLayout`.                                                                 |
+
+- **Push** (`pushTransactions`):
+  - Operasi outbox dipetakan ke `SyncOperation` dengan memilih field kontrak satu per satu. Server memakai `whitelistValidation`, jadi satu field asing membuat seluruh batch ditolak 400 dan antrean macet permanen.
+  - Batch bawaan runner 50 operasi (batas server 100), urut `createdAt`. Server memproses berurutan; edit pada id yang sama dalam satu batch (mis. create yang dikirim ulang bersama update-nya) diterapkan sesuai urutan.
+  - Hanya balasan untuk `clientId` yang dikirim yang diterima; balasan nyasar dibuang agar tidak mengubah operasi lain. Operasi tanpa balasan (respons parsial) ditangani runner sebagai gagal dan dicoba lagi; server membalasnya `duplicate`.
+  - Baris `transaction` dari setiap balasan (`created`, `updated`, `deleted`, `duplicate`, `conflict`, dan tombstone) masuk ke cermin **sebelum** status dikembalikan ke runner. Proses yang mati di antaranya hanya membuat operasi dikirim ulang dan dibalas `duplicate`; baris tidak pernah hilang. Kode `rejected` disimpan sebagai pesan Bahasa Indonesia di `lastError`.
+  - `conflict` (server menang, hapus menang): cermin langsung berisi versi server; operasi yang kalah tetap di outbox sampai pengguna menutupnya.
+  - Tab yang tertutup di tengah push meninggalkan operasi `sending`; sinkron berikutnya mengembalikannya ke `pending` (`requeueSending`) dan server membalas `duplicate` bila sudah diproses.
+- **Pull** (`pullTransactions`):
+  - Kursor opak dari kv `sync.transactions.cursor`. Halaman diambil sampai `hasMore: false` (atau halaman kosong, agar tidak berputar). Per halaman: **tulis baris ke cermin dulu, baru simpan kursor**. Gagal di tengah hanya mengulang halaman itu (upsert idempoten), tidak pernah melewatkan baris.
+  - `initialPulled` (kv `sync.transactions.initialPulled`) menjadi `true` setelah tarikan pertama selesai; layar yang butuh data lengkap di perangkat baru menunggunya.
+  - `cursorInvalid` (400): kursor dan `initialPulled` dibuang, tarikan diulang dari awal satu kali. Gagal lagi → backoff.
+  - Aturan upsert `incoming.version ≥ local.version` berlaku untuk push dan pull, sehingga balasan lama yang tiba belakangan tidak menimpa versi lebih baru.
+- **Sesi dan token (D-18):**
+  - Runner hanya jalan saat `authStore.status === 'authenticated'`. Token yang sudah kedaluwarsa (mis. aplikasi terbuka semalaman) ditangani interceptor `api`: 401 → refresh satu kali → request diulang. Mengulang `POST` aman karena idempotensi `clientId`. Refresh ditolak → store dikosongkan, runner berhenti, operasi tetap di outbox.
+  - Penanda sesi (id pengguna) dicatat sebelum request. Bila saat balasan tiba sesi sudah berakhir atau berganti pengguna (`SessionChangedError`), balasan dibuang dan tidak ditulis ke IndexedDB yang sudah dikosongkan atau milik pengguna lain.
+- **`useTransactionSync()`** (di `AuthenticatedLayout`, bersama `useSessionRecovery`): membuat runner, `start()`, memicu `run()` setiap `authStore.status` berubah menjadi `authenticated` (login, atau pulih dari buka offline karena `online` datang sebelum refresh selesai), dan mendaftarkan `setSyncTrigger` untuk repositori lokal (§4.10). Saat dilepas: `stop()` dan `setSyncTrigger(null)`.
+- **Penanda:**
+  - `useSyncStatus()` → `{ pending, needsAttention, lastSyncedAt }`. `pending` = `countPending()`, `needsAttention` = jumlah `conflict`/`rejected`. Dibaca ulang setiap `notifyDataChanged` untuk `outbox`/`kv` (tab ini dan tab lain). `lastSyncedAt` ditulis di kv setelah push dan pull berhasil. Pembacaan yang gagal mempertahankan nilai terakhir.
+  - `SyncIndicator` (`src/components/sync/`, `role="status"`) tampil di `AppShell` di bawah `OfflineBanner`: "3 belum tersinkron", atau "Perlu tindakan" (nada `warn`) bila ada konflik/ditolak. Kosong bila semuanya tersinkron.
+  - `SyncStateBadge` (`state: 'synced' | 'pending' | 'conflict' | 'rejected'`) untuk baris riwayat: "Belum tersinkron", "Bentrok", "Ditolak"; `synced` tidak menampilkan apa pun.
+- Pull berjalan pada pemicu yang sama dengan push (buka aplikasi, `online`, tab terlihat, tulis lokal, login). Belum ada polling berkala.
+
+### 4.10 Repositori transaksi lokal (`src/lib/transactions/`)
+
+| File              | Isi                                                                                                                                                                |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `repository.ts`   | Tulis: `recordTransaction(draft, now?)` → `id`, `editTransaction(id, edit)`, `deleteTransaction(id)`, `discardOperation(clientId)`.                                |
+| `view.ts`         | Baca: `listTransactionsView(filter?)`, `getTransactionRow(id)`, `overlayRow` (murni). Tipe `TransactionRow`, `SyncState`, `TransactionFilter`.                     |
+| `selectors.ts`    | Murni: `accountBalances(accounts, view)` → `Map<accountId, saldo>`, `flexibleSpending(view, categories, {periodStart, today})` → `{spentBeforeToday, spentToday}`. |
+| `queries.ts`      | `useTransactionsView(filter?)` (TanStack Query, `networkMode: 'always'`, dibaca ulang saat `transactions`/`outbox` berubah).                                       |
+| `sync-trigger.ts` | `setSyncTrigger(fn \| null)`, `requestSync()`. Didaftarkan `useTransactionSync()` (§4.9); repositori tidak mengimpor `lib/sync`.                                   |
+| `time.ts`         | `toOffsetIso(date, offsetMinutes?)` → ISO 8601 ber-offset zona perangkat.                                                                                          |
+
+**Model baca: cermin + overlay.** Penyimpanan lokal = cermin server (store `transactions`, termasuk tombstone) + operasi outbox. `TransactionRow = TransactionDto + { syncState, onServer, operation }`:
+
+- `pending`: ada operasi `pending`/`sending`. Data = cermin ditimpa data operasi (berurutan, terakhir menang). `version` tetap versi server; create lokal `version: 0`, `onServer: false`.
+- `conflict` / `rejected`: tidak ada operasi terbuka tetapi ada catatan di outbox. Data = cermin (server menang). Perubahan lokal yang kalah ada di `operation.data`, pesan di `operation.lastError`. `rejected` pada create yang tak pernah sampai ke server menampilkan data lokal (`onServer: false`).
+- Operasi `delete` terbuka menyembunyikan baris. Tombstone hanya tampil bila ada catatan `conflict`/`rejected` (edit kalah dari hapus).
+- Operasi terbuka pada baris yang sudah tombstone diabaikan (server akan membalas `conflict`).
+- Outbox dibaca lebih dulu daripada cermin: pull menulis cermin sebelum operasi di-ack, jadi tidak ada baris yang hilang di antara dua pembacaan.
+
+**Penggabungan outbox (kontrak §3.4):**
+
+| Aksi  | Keadaan                   | Hasil                                                                                  |
+| ----- | ------------------------- | -------------------------------------------------------------------------------------- |
+| Catat | —                         | create `baseVersion: null`, `occurredAt` = jam perangkat ber-offset                    |
+| Ubah  | create/update `pending`   | `data` diganti (`replacePendingData`)                                                  |
+| Ubah  | operasi `sending`         | update baru, `baseVersion` = 1 (create) atau `base + 1`                                |
+| Ubah  | tanpa operasi             | update `baseVersion = cermin.version` (tanpa cermin = buat ulang yang ditolak, `null`) |
+| Hapus | create `pending`          | operasi dibuang, tidak pernah terkirim                                                 |
+| Hapus | update `pending`          | update dibuang, diganti delete                                                         |
+| Hapus | `sending` / tanpa operasi | delete baru                                                                            |
+
+Mengubah atau menghapus baris menutup catatan `conflict`/`rejected` miliknya (pengguna sudah menindaklanjuti). `editTransaction` melempar untuk id tak dikenal/sudah dihapus; `deleteTransaction` idempoten. Setiap tulis: `notifyDataChanged('outbox')` lalu `requestSync()`.
+
+**Saldo dan U lokal.** Baris dihitung bila `deletedAt === null` dan (`onServer` atau `syncState === 'pending'`), sehingga `rejected` yang tak pernah sampai ke server tidak ikut (server pun tidak menghitungnya). `kind` kategori yang berlaku sekarang dipakai untuk seluruh periode (A-17). Tabel kasus `test/lib/transactions/selectors.test.ts` sama dengan e2e BE-4/BE-6.
+
+### 4.11 Catatan tes IndexedDB dan sinkron
+
+- `fake-indexeddb` butuh `structuredClone`, yang tidak tersedia di jsdom. Tes IndexedDB mengimpor `test/lib/db/structured-clone.ts` (shim `node:v8`) sebelum `import 'fake-indexeddb/auto'` per file. Environment `node` tidak dipakai karena `test/setup.ts` mengakses `window`.
+- Tes sinkron (`test/lib/sync/transactions-sync.test.ts`) memakai `FakeSyncServer` (`test/lib/sync/fake-server.ts`), implementasi kontrak §3.3 #21–#22 dan §3.4 (pemrosesan berurutan, `sync_receipts`, hapus menang, server menang, kursor `syncSeq`) yang dipasang sebagai adapter axios pada `api`, sehingga interceptor dan refresh token asli ikut berjalan. Ia punya sakelar kegagalan: respons hilang setelah diproses, respons parsial, 5xx, kursor rusak. **Perbarui bersamanya bila §3.4 berubah.** Uji terhadap BE sungguhan dilakukan di S2-FE-13 setelah `SyncModule` BE terdaftar.
 
 ## 5. Engine batas harian
 
 - Sumber kanonik: `be-keuangan/src/shared/budget-engine/` (D-07). Salinan FE di `src/shared/budget-engine/` diisi hanya lewat `scripts/sync-engine.sh <fe-keuangan>`. Jangan diedit manual.
 - Berkas: `budget-engine.ts`, `fixtures.json`, `ENGINE_SHA256`.
-- Tes paritas `test/shared/budget-engine/parity.test.ts` menjalankan seluruh kasus fixtures (60 kasus) dan mencocokkan sha256 kedua berkas dengan `ENGINE_SHA256`.
+- Tes paritas `test/shared/budget-engine/parity.test.ts` menjalankan seluruh kasus fixtures (90 kasus) dan mencocokkan sha256 kedua berkas dengan `ENGINE_SHA256`. Fungsi publik engine wajib terdaftar di `ENGINE_FUNCTIONS` pada tes itu (termasuk `periodAfter` dan `periodProgress`) dan punya kasus di fixtures.
 - ESLint mengabaikan `src/shared/budget-engine/**`. `.gitattributes` memberi `-text` pada direktori ini agar byte tidak diubah.
+
+### 5.1 Data anggaran dan target (`src/lib/budgets`, `src/lib/goals`)
+
+- **Anggaran** (`src/lib/budgets`)
+  - `loadBudget()` → `GET /budgets/current`, hasil `{ budget: BudgetDto | null, source }`. Server membuat periode berjalan secara lazy (menyalin periode terakhir, F02-5); `null` = pengguna belum pernah punya anggaran dan tidak membuat baris.
+  - Cache: kv `budget.current` (nilai `null` juga disimpan). Gagal jaringan → isi kv dengan `source: 'cache'`; kunci belum pernah ditulis → error diteruskan.
+  - `useBudget()` (kunci query `['budgets','current']`) baca-saja saat offline/cache (`readOnly`), refetch saat koneksi kembali. `useSaveBudget`, `useSetAllocation({categoryId, amount|null})`, `useMoveAllocation`: respons `BudgetDto` penuh menggantikan cache kv dan cache query tanpa GET ulang.
+  - `mapBudgetError(error)`: `fixedItems[i].field` → `fixedItems[i][field]`, `fixedItems` (total di atas safe integer) → `fixedItemsTotal`, `income`, sisanya `form`. Respons server mengurutkan `fixedItems` (dueDay naik, null terakhir, lalu name, id), jadi indeks error mengacu ke urutan **kiriman**, bukan urutan respons.
+- **Target** (`src/lib/goals`)
+  - `loadGoals()` mengambil semua status sekali (`status=all&isPaginate=false`), mengganti store `goals`; penyaringan arsip di klien (`filterGoals`, `findPrimaryGoal`, `upsertGoal` di `select.ts`). Offline → store `goals`.
+  - `useGoals`, `useSaveGoal` (buat/ubah), `useArchiveGoal`, `useDeleteGoal`. Setelah mutasi, baris ditulis ke IndexedDB dan cache query, lalu daftar target dan anggaran di-invalidate: yang utama berpindah dan S/F anggaran bisa berubah (K-6).
+  - `mapGoalError`: `goalUnrealistic` ke `targetAmount`, `deadlineInPast` ke `deadline`, `goalLimitReached` ke `form`.
+- **Fungsi murni** (`src/lib/budgets/daily-limit.ts`)
+  - `computeDailyLimitView({ budget, primaryGoal, today, periodStartDay, spending })` → `{ limit, remainingToday, remainingPeriod, status, initialPlan, daysLeft, projected } | null` (`null` bila `budget` atau `income` null).
+    - `today` dalam periode `budget`: F = `budget.flexibleFund` dari server (S terkunci, K-6).
+    - `today` setelah `periodEnd` (proyeksi offline, F02-5): `periodAfter`, atau `periodFor` bila hari ini sudah melewatinya juga; `income`/`fixedTotal` disalin; S = `savingsNeed(primaryGoal)` hari ini; F = `flexibleFund`. `projected: true`.
+    - `spending = { spentBeforeToday, spentToday }` harus dihitung untuk periode dari `resolveBudgetPeriod` (diekspor untuk itu).
+  - `previewOnboarding({ income, fixedTotal, goal, today, periodStartDay })` → `{ F, S, limit, rejected, maxRealistic }` (B_h tanpa pengeluaran di periode yang memuat `today`; BR-5).
 
 ## 6. Kontrak API dan error
 
@@ -239,6 +328,7 @@ Tidak ada gerbang kunci di aplikasi (D-26); data lokal dan access token di memor
 ## 7. Kerangka layar
 
 - Rute grup `(authenticated)` dirender di dalam `AppShell` (`src/components/layout/app-shell.tsx`): satu kolom `max-w-md` di tengah, mobile-first, dengan padding `env(safe-area-inset-*)` untuk poni dan home indicator. Efektif penuh di perangkat setelah `index.html` memakai `viewport-fit=cover`.
+- `AuthenticatedLayout` (`src/routes/(authenticated)/route.tsx`) memasang `useSessionRecovery()` (§3.9) dan `useTransactionSync()` (§4.9), lalu merender `AppShell`. Di atas konten, `AppShell` menampilkan `OfflineBanner` lalu `SyncIndicator` (penanda belum tersinkron / perlu tindakan, §4.9).
 - Navigasi bawah (`BottomNav`) dibentuk dari `NAV_ITEMS` (`src/components/layout/nav-items.ts`): Beranda, Akun, Kategori, Profil. Komponen **disembunyikan bila item < 2**. Item fitur ditambahkan di `NAV_ITEMS`, bukan di komponen. Item `/` aktif hanya pada path persis.
 - Daftar rute: `(auth)` = `/sign-in`, `/sign-up` (publik); `(authenticated)` = `/`, `/accounts`, `/categories`, `/profile`. Guard: §3.6; buka offline: §3.9.
 - **`src/routeTree.gen.ts` di-commit.** Dev server dan `pnpm generate-routes` (`tsr generate`) menulisnya; setiap menambah, memindah, atau menamai ulang rute, jalankan perintah itu dan commit hasilnya, kalau tidak tipe `<Link to>` tidak mengenal rute baru. Komponen lokal rute berada di `-components/` (diabaikan generator).
@@ -351,6 +441,83 @@ Tidak ada gerbang kunci di aplikasi (D-26); data lokal dan access token di memor
 - Zona waktu: Asia/Jakarta, Asia/Makassar, Asia/Jayapura di atas, lalu `Intl.supportedValuesOf('timeZone')` (tanpa dukungan Intl hanya tiga zona Indonesia). Tanggal mulai periode 1–31 dengan keterangan clamp D-06 dan catatan "berlaku untuk periode berikutnya" (A-6; logika efeknya di S2/S3).
 - Halaman menampilkan profil dari store sesi dan menyegarkannya dari `GET /me` saat dibuka (online dan masih ada pengguna di store). Isian yang belum disentuh ikut diperbarui; isian yang sedang diedit tidak ditimpa. Offline: baca-saja; simpan, keluar, dan hapus akun dinonaktifkan.
 - Setelah keluar atau hapus akun, dokumen dimuat ulang penuh ke `/sign-in` (`profileNavigation.toSignIn`) agar seluruh state memori terbuang; hapus akun menambahkan `?deleted=1`. Kueri `/me` dinonaktifkan begitu pengguna hilang dari store: cache query dikosongkan saat sesi berakhir, dan pengambilan ulang tanpa token akan menghasilkan 401 yang memicu pengalihan `?redirect=/profile`, menimpa pengalihan keluar.
+
+### 7.9 Komponen form transaksi (`src/components/ui`, `src/components/transactions`)
+
+Pola "catat dalam 3 ketukan" (PRD §8, A-24): nominal diisi lewat papan angka di layar,
+bukan keyboard OS; setelah nominal, **kategori (1) + Simpan (2)** cukup untuk mengirim.
+Pintasan 5rb/10rb/20rb/50rb mengisi nominal dengan satu ketukan, sehingga dari form
+kosong pun cukup 3 ketukan (pintasan, kategori, Simpan).
+
+`src/components/ui/` (generik, dipakai ulang oleh transfer dan koreksi saldo):
+
+| Komponen                     | Fungsi                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RupiahKeypad`               | Papan angka 1–9, `000`, 0, hapus. Terkendali (`value: number \| null`, `onValueChange`). Logika murni di `rupiah-keys.ts` (`appendRupiahDigits`, `deleteRupiahDigit`) memakai `parseRupiahInput`: tanpa nol di depan, hasil > `MAX_SAFE_INTEGER` ditolak (`onReject`), 0 dinyatakan `null`. Semua tombol `type="button"` agar tidak mengirim form pembungkus; `touch-manipulation` menghapus jeda ketuk ganda. |
+| `AmountDisplay`              | Nominal besar di tengah (`role="status"`, dibacakan sopan karena tidak ada kolom isian). Ukuran font mengecil menurut panjang angka.                                                                                                                                                                                                                                                                           |
+| `ChoiceGroup` / `ChoiceChip` | Pilihan tunggal berupa chip, dibangun dari `<input type="radio">` native (panah, satu Tab per grup). Dipakai `CategoryChips` dan `AccountPicker`.                                                                                                                                                                                                                                                              |
+| `StatusBadge`                | Tone baru `warn` (status kuning D-02): `bg-warn-soft text-warn-ink`.                                                                                                                                                                                                                                                                                                                                           |
+
+`src/components/transactions/`:
+
+- `AmountShortcuts`: chip lime; menimpa (bukan menambah) nominal. Nama aksesibel memuat nominal penuh.
+- `CategoryChips`: kategori aktif; yang terakhir dipakai paling depan (**tidak** dipilih otomatis,
+  agar kategori tidak salah tanpa disadari), fleksibel di atas, tagihan tetap (`fixed`) di bawah
+  dengan label "Tagihan tetap". Kategori terarsip hanya muncul bila sedang terpilih (edit).
+- `AccountPicker`: chip beserta ikon akun. Akun awal dari `resolveDefaultAccountId` (akun
+  terakhir dipakai bila aktif, selain itu akun aktif pertama), dihitung saat render sehingga ikut
+  data akun yang baru termuat.
+- `TransactionForm` (presentasional): `onSubmit(input: TransactionInput)`, mode Pengeluaran/Pemasukan.
+  Pemasukan tanpa kategori (K-8a), `categoryId: null`. `source: 'manual'`, `toAccountId: null`.
+  Tanggal (default `today`, batas sampai besok dan sejak 2000-01-01) dan catatan (≤ 200, di-trim,
+  kosong → `null`) dilipat di "Detail"; bagian itu membuka sendiri bila galatnya ada di dalamnya.
+  `occurredAt` = waktu perangkat saat Simpan, ISO 8601 ber-offset perangkat
+  (`toOffsetISOString`); saat mengubah transaksi (`initial`) `occurredAt` asli dipertahankan.
+
+Kirim ganda dicegah dengan ref (pola S1) dan form terkunci sampai promise `onSubmit` selesai.
+Kontrak untuk pemanggil: `onSubmit` tidak boleh melempar (tangani galatnya sendiri, tampilkan
+lewat prop `error`) dan sebaiknya baru selesai setelah layar berpindah, supaya ketukan ganda
+tidak terkirim dua kali.
+
+Props yang disediakan untuk FE-7/FE-8: `lastUsedAccountId`, `lastUsedCategoryId` (pemanggil
+membacanya dari transaksi terbaru), `initial` (edit), `submitLabel`, `error`, `now` (tes).
+Form belum menangani `transfer`/`adjustment`; keduanya punya layar sendiri (FE-12).
+
+Validasi sisi klien (§3.6): nominal wajib, akun wajib, kategori wajib untuk pengeluaran, tanggal
+valid `YYYY-MM-DD` dan ≤ hari ini + 1 (`occurredOnInFuture` di server), catatan ≤ 200.
+
+Tes: `pnpm test -- test/components/transactions test/components/ui`.
+
+### 7.10 Komponen form anggaran dan target (`src/components/budget/`)
+
+Semua presentasional dan terkontrol: data masuk lewat props, perubahan keluar lewat
+callback, tanpa query/mutasi. Halaman (FE-9 onboarding, FE-10 target) yang memegang state,
+menyimpan, dan memetakan error server per `attr` ke prop `errors`.
+
+| Modul               | Fungsi                                                                                                                                                                                                                                        |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `IncomeForm`        | Isian pemasukan P (`income: number \| null`).                                                                                                                                                                                                 |
+| `FixedItemsEditor`  | Tagihan tetap. Saran = kategori `fixed` aktif (D-23) yang dicentang; nominal per butir, tagihan bebas (`categoryId: null`, A-26), `dueDay` 1–31 opsional, total T berjalan. Maks 50 butir. State memuat/gagal/kosong untuk saran.             |
+| `GoalForm`          | Jenis (tabungan/batas belanja), nama, X, terkumpul, tenggat (`<input type="date">`, `min` = hari ini), serta pratinjau "Perlu menabung Rp … / bulan" dan penolakan BR-5 "Maksimal Rp … per bulan". `lockType` untuk mengubah target yang ada. |
+| `BudgetSummaryCard` | B_h dan F sebagai angka besar, rincian P − T − S, warna status D-02 (hijau/kuning/merah), label "Perkiraan" (`projected`), state memuat dan "belum ada pemasukan".                                                                            |
+| `NominalField`      | `RupiahInput` yang menjelaskan ketikan ditolak (koma, huruf, terlalu besar).                                                                                                                                                                  |
+
+Fungsi murni di folder yang sama (diekspor lewat `index.ts`):
+
+- `validateFixedItems(drafts)` → `FixedItemInput[]` + total, atau error per baris (`byKey`) / umum (`form`).
+  `toFixedItemDrafts(dto[])`, `toggleSuggestion`, `fixedSuggestions`, `newFixedItemDraft`, `sumFixedItems`.
+- `previewGoal(values, context)` memakai engine `savingsNeed` + `flexibleFund` (tidak pernah melempar;
+  `null` bila isian belum cukup). BR-5 dilewati bila `income` null (A-20).
+- `validateGoalForm(values, context)` → `GoalCreateInput` atau `GoalFormErrors`
+  (`name`, `targetAmount`, `savedAmount`, `deadline`, `form`). Memblokir target yang ditolak BR-5
+  dan tenggat sebelum `today`.
+
+`context` pratinjau: `{ income, fixedTotal, today, periodStartDay }`. `today` dikirim dari luar
+(engine tanpa jam sistem), dihitung dari zona waktu sesi.
+
+Catatan kontrak: BE memformat error validasi bersarang `fixedItems` dengan `attr = "fixedItems"`
+saja (tanpa indeks), jadi error server untuk daftar tagihan masuk ke `errors.form`; error per baris
+hanya berasal dari validasi klien.
 
 ## 8. Verifikasi manual terhadap API nyata
 

@@ -2,6 +2,7 @@ import { Outlet } from '@tanstack/react-router'
 import { useEffect } from 'react'
 
 import { OfflineBanner } from '#/components/pwa/offline-banner'
+import { SyncIndicator } from '#/components/sync/sync-indicator'
 import { requestPersistentStorage } from '#/lib/pwa/persist-storage'
 
 import { BottomNav } from './bottom-nav'
@@ -22,6 +23,7 @@ export function AppShell() {
         data-testid="app-shell"
       >
         <OfflineBanner />
+        <SyncIndicator />
         <main className="flex flex-1 flex-col px-5 py-6">
           <Outlet />
         </main>
