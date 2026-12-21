@@ -1,0 +1,11 @@
+node_modules
+.git
+dist
+
+.env*
+!.env.production
+
+.vscode
+.gitea
+docs
+README.md

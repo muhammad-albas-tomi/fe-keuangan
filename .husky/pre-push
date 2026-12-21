@@ -1,0 +1,4 @@
+pnpm test:coverage || exit 1
+
+# Build image Docker (tag sementara, tidak di-push) untuk memastikan Dockerfile tetap bisa dibuild.
+docker build -t frontend-boilerplate-tsr:pre-push .

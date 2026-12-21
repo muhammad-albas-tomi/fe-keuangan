@@ -1,0 +1,20 @@
+# Header keamanan yang dipakai di semua response HTML/asset.
+# Di-include (bukan didefinisikan langsung) di tiap location pada
+# nginx.conf, karena `add_header` TIDAK diwariskan ke location yang
+# sudah punya add_header sendiri (misal Cache-Control) — ini satu-satunya
+# tempat yang perlu diedit kalau mau tambah/ubah header.
+add_header Content-Security-Policy "${CSP_HEADER}" always;
+add_header X-Content-Type-Options "nosniff" always;
+add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;
+add_header X-Frame-Options "DENY" always;
+add_header Cross-Origin-Opener-Policy "same-origin" always;
+add_header Cross-Origin-Resource-Policy "same-origin" always;
+
+# Strict-Transport-Security TIDAK diaktifkan: hanya berlaku kalau koneksi
+# diterima lewat HTTPS. Nginx ini HTTP-only (LAN) — kalau tetap dikirim,
+# browser mengabaikannya lewat HTTP, dan berisiko kalau domain yang sama
+# nanti kebetulan juga menerima HTTPS dari layer lain yang salah
+# konfigurasi. Aktifkan HANYA kalau nginx ini benar-benar terminate TLS
+# (listen 443 ssl) atau berada tepat di belakang layer yang sudah TLS.
+# add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;

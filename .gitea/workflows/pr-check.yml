@@ -1,0 +1,57 @@
+name: PR Check
+
+on:
+  pull_request:
+    branches:
+      - dev
+      - main
+
+jobs:
+  guard:
+    name: Branch Guard
+    runs-on: ubuntu-24.04-app
+
+    steps:
+      - name: Validate source branch
+        env:
+          BASE: ${{ gitea.base_ref }}
+          HEAD: ${{ gitea.head_ref }}
+        run: |
+          echo "PR: $HEAD -> $BASE"
+          if [ "$BASE" = "dev" ]; then
+            case "$HEAD" in
+              feat/*|fix/*|chore/*|ci/*) echo "✅ Branch valid untuk dev" ;;
+              *) echo "::error::PR ke 'dev' hanya boleh dari branch feat/*, fix/*, chore/*, atau ci/* (branch kamu: $HEAD)"; exit 1 ;;
+            esac
+          elif [ "$BASE" = "main" ]; then
+            case "$HEAD" in
+              dev|hotfix/*) echo "✅ Branch valid untuk main" ;;
+              *) echo "::error::PR ke 'main' hanya boleh dari 'dev' atau hotfix/* (branch kamu: $HEAD)"; exit 1 ;;
+            esac
+          fi
+
+  check:
+    name: Lint & Test
+    needs: guard
+    runs-on: ubuntu-24.04-app
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Test
+        run: pnpm test:coverage
