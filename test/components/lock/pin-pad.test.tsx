@@ -221,6 +221,26 @@ describe('PinPad', () => {
     expect(dots()).toHaveAccessibleName('0 dari 6 digit terisi')
   })
 
+  it('memasang pendengar keyboard sekali dan tetap memakai onComplete terbaru', async () => {
+    const user = userEvent.setup({ delay: null })
+    const add = jest.spyOn(document, 'addEventListener')
+    const first = jest.fn()
+    const second = jest.fn()
+    const { rerender } = render(<PinPad label="PIN" onComplete={first} />)
+
+    await user.keyboard('123')
+    rerender(<PinPad label="PIN lain" onComplete={second} />)
+    await user.keyboard('456')
+
+    expect(add.mock.calls.filter(([type]) => type === 'keydown')).toHaveLength(
+      1,
+    )
+    expect(first).not.toHaveBeenCalled()
+    expect(second).toHaveBeenCalledWith('123456')
+
+    add.mockRestore()
+  })
+
   it('melepas pendengar keyboard saat unmount', async () => {
     const user = userEvent.setup()
     const onComplete = jest.fn()
