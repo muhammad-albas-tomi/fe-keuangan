@@ -1,8 +1,10 @@
+import { notifyDataChanged } from '#/lib/db/changes'
 import {
   listPending,
   markFailed,
   markResult,
   markSending,
+  pruneAcknowledged,
   requeueSending,
 } from '#/lib/db/outbox'
 import type { OutboxResult } from '#/lib/db/outbox'
@@ -14,6 +16,9 @@ export type SyncRunnerOptions = {
   // Mengirim operasi ke server dan mengembalikan status per `clientId` (D-17).
   // Melempar bila request gagal (jaringan, 5xx): operasi dicoba lagi.
   push: (operations: OutboxOperation[]) => Promise<OutboxResult[]>
+  // Menarik perubahan server. Dipanggil setelah antrean kosong di setiap
+  // putaran, jadi tidak pernah mendahului push. Melempar bila gagal.
+  pull?: () => Promise<void>
   isOnline: () => boolean
   // D-18: sinkron menunggu refresh sesi berhasil.
   isAuthenticated: () => boolean
@@ -34,6 +39,7 @@ export type SyncRunner = {
 
 export function createSyncRunner({
   push,
+  pull,
   isOnline,
   isAuthenticated,
   baseDelayMs = 1_000,
@@ -70,6 +76,10 @@ export function createSyncRunner({
     }
 
     await markResult(results)
+    // Operasi yang sudah dikonfirmasi tidak perlu disimpan; `conflict` dan
+    // `rejected` tetap sampai pengguna menutupnya.
+    await pruneAcknowledged()
+    notifyDataChanged('outbox')
 
     const answered = new Set(results.map((result) => result.clientId))
     const unanswered = clientIds.filter((clientId) => !answered.has(clientId))
@@ -88,7 +98,7 @@ export function createSyncRunner({
     while (canRun()) {
       const pending = await listPending(batchSize)
 
-      if (pending.length === 0) return
+      if (pending.length === 0) break
 
       const claimed = await markSending(
         pending.map((operation) => operation.clientId),
@@ -96,6 +106,8 @@ export function createSyncRunner({
 
       if (claimed.length > 0) await pushBatch(claimed)
     }
+
+    if (pull && canRun()) await pull()
   }
 
   // Satu sinkron di seluruh tab. Tab yang tidak mendapat kunci melewatkan

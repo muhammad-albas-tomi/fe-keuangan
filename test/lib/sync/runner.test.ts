@@ -118,9 +118,8 @@ describe('lib/sync/runner', () => {
       { ...first, status: 'sending', attempts: 1 },
       { ...second, status: 'sending', attempts: 1 },
     ])
-    expect(await getOperation(first.clientId)).toMatchObject({
-      status: 'created',
-    })
+    // Yang sudah dikonfirmasi dibuang; `conflict` menunggu pengguna.
+    expect(await getOperation(first.clientId)).toBeUndefined()
     expect(await getOperation(second.clientId)).toMatchObject({
       status: 'conflict',
       lastError: 'versi',
@@ -169,9 +168,7 @@ describe('lib/sync/runner', () => {
       [first.id],
       ['tx-2'],
     ])
-    expect(await getOperation(late?.clientId ?? '')).toMatchObject({
-      status: 'created',
-    })
+    expect(await getOperation(late?.clientId ?? '')).toBeUndefined()
   })
 
   it('berhenti di antara batch bila sesi berakhir', async () => {
@@ -231,10 +228,7 @@ describe('lib/sync/runner', () => {
     )
     await runner.run()
     expect(runner.getRetryDelay()).toBeNull()
-    expect(await getOperation(operation.clientId)).toMatchObject({
-      status: 'created',
-      attempts: 4,
-    })
+    expect(await getOperation(operation.clientId)).toBeUndefined()
 
     await enqueueCreate('tx-2')
     push.mockRejectedValueOnce('timeout')
@@ -260,9 +254,7 @@ describe('lib/sync/runner', () => {
 
     await runner.run()
     expect(push).toHaveBeenCalledTimes(2)
-    expect(await getOperation(operation.clientId)).toMatchObject({
-      status: 'created',
-    })
+    expect(await getOperation(operation.clientId)).toBeUndefined()
   })
 
   it('operasi tanpa balasan server dianggap gagal dan dicoba lagi', async () => {
@@ -384,6 +376,97 @@ describe('lib/sync/runner', () => {
     expect(push).not.toHaveBeenCalled()
     expect(await getOperation(operation.clientId)).toMatchObject({
       status: 'pending',
+    })
+  })
+  describe('pull', () => {
+    it('dipanggil setelah antrean kosong, walau tidak ada yang dikirim', async () => {
+      const calls: string[] = []
+      const pull = jest.fn(() => {
+        calls.push('pull')
+
+        return Promise.resolve()
+      })
+      const { runner, push } = setup({ pull })
+
+      push.mockImplementation((operations) => {
+        calls.push('push')
+
+        return Promise.resolve(
+          operations.map((operation) => ({
+            clientId: operation.clientId,
+            status: 'created' as const,
+          })),
+        )
+      })
+      await runner.run()
+      await enqueueCreate('tx-1')
+      await runner.run()
+
+      expect(calls).toEqual(['pull', 'push', 'pull'])
+    })
+
+    it('tidak dipanggil bila push gagal, dan kegagalannya masuk backoff', async () => {
+      await enqueueCreate('tx-1')
+      const pull = jest.fn(() => Promise.resolve())
+      const { runner, push } = setup({ pull })
+
+      push.mockRejectedValueOnce(new Error('Network Error'))
+      await runner.run()
+
+      expect(pull).not.toHaveBeenCalled()
+      expect(runner.getRetryDelay()).toBe(1_000)
+    })
+
+    it('kegagalan pull dijadwalkan ulang tanpa menghilangkan hasil push', async () => {
+      const operation = await enqueueCreate('tx-1')
+      const pull = jest.fn(() => Promise.reject(new Error('503')))
+      const { runner } = setup({ pull })
+
+      await runner.run()
+
+      expect(runner.getRetryDelay()).toBe(1_000)
+      expect(await getOperation(operation.clientId)).toBeUndefined()
+    })
+
+    it('tidak dipanggil bila sesi berakhir di tengah sinkron', async () => {
+      await enqueueCreate('tx-1')
+      let authenticated = true
+      const pull = jest.fn(() => Promise.resolve())
+      const { runner, push } = setup({
+        pull,
+        isAuthenticated: () => authenticated,
+      })
+
+      push.mockImplementationOnce((operations) => {
+        authenticated = false
+
+        return Promise.resolve(
+          operations.map((operation) => ({
+            clientId: operation.clientId,
+            status: 'created' as const,
+          })),
+        )
+      })
+      await runner.run()
+
+      expect(pull).not.toHaveBeenCalled()
+    })
+
+    it('pemicu yang datang selama pull menambah satu putaran lagi', async () => {
+      const started: { runner?: SyncRunner } = {}
+      const pull = jest.fn(async () => {
+        if (pull.mock.calls.length === 1) {
+          await enqueueCreate('tx-late')
+          void started.runner?.run()
+        }
+      })
+      const setupResult = setup({ pull })
+
+      started.runner = setupResult.runner
+      await setupResult.runner.run()
+
+      expect(setupResult.push).toHaveBeenCalledTimes(1)
+      expect(pull).toHaveBeenCalledTimes(2)
     })
   })
 })
