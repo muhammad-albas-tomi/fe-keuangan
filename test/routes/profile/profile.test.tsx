@@ -1,4 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  RouterProvider,
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+} from '@tanstack/react-router'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
@@ -10,17 +17,12 @@ import { Route } from '#/routes/(authenticated)/profile/index'
 
 import { makeSession, makeUser } from '../../lib/auth/fixtures'
 
-const mockNavigate = jest.fn()
 const mockSignOut = jest.fn()
 const mockDeleteAccount = jest.fn()
 const mockFetchProfile = jest.fn()
 const mockUpdateProfile = jest.fn()
 const mockCountPending = jest.fn()
 
-jest.mock('@tanstack/react-router', () => ({
-  ...jest.requireActual<object>('@tanstack/react-router'),
-  useNavigate: () => mockNavigate,
-}))
 jest.mock('#/lib/auth', () => ({
   ...jest.requireActual<object>('#/lib/auth'),
   signOutAction: (...args: Array<unknown>) => mockSignOut(...args),
@@ -55,20 +57,42 @@ function setOnline(online: boolean) {
   })
 }
 
+// Halaman dirender di router kecil: tautan Keamanan memakai `<Link>` bertipe.
 async function renderPage() {
-  await act(async () => {
-    render(
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const rootRoute = createRootRoute({
+    component: () => (
       <AuthProvider>
-        <QueryClientProvider
-          client={
-            new QueryClient({ defaultOptions: { queries: { retry: false } } })
-          }
-        >
+        <QueryClientProvider client={client}>
           <ProfilePage />
         </QueryClientProvider>
-      </AuthProvider>,
-    )
+      </AuthProvider>
+    ),
   })
+  const routeTree = rootRoute.addChildren([
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: () => null,
+    }),
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/security',
+      component: () => null,
+    }),
+  ])
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+
+  await act(async () => {
+    render(<RouterProvider router={router} />)
+  })
+
+  return router
 }
 
 describe('routes/(authenticated)/profile', () => {
@@ -278,30 +302,16 @@ describe('routes/(authenticated)/profile', () => {
   })
 
   describe('keamanan', () => {
-    it('tautan Kunci aplikasi menuju /security lewat router', async () => {
+    it('tautan Kunci aplikasi berpindah ke /security lewat router', async () => {
       const user = userEvent.setup()
 
-      await renderPage()
+      const router = await renderPage()
 
       const link = screen.getByRole('link', { name: /Kunci aplikasi/ })
 
       expect(link).toHaveAttribute('href', '/security')
       await user.click(link)
-      expect(mockNavigate).toHaveBeenCalledWith({ href: '/security' })
-    })
-
-    it('klik dengan modifier dibiarkan ke peramban (tab baru)', async () => {
-      const user = userEvent.setup()
-
-      const preventNavigation = (event: Event) => event.preventDefault()
-
-      document.addEventListener('click', preventNavigation)
-      await renderPage()
-      await user.keyboard('{Control>}')
-      await user.click(screen.getByRole('link', { name: /Kunci aplikasi/ }))
-
-      expect(mockNavigate).not.toHaveBeenCalled()
-      document.removeEventListener('click', preventNavigation)
+      expect(router.state.location.pathname).toBe('/security')
     })
   })
 
