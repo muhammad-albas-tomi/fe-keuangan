@@ -110,6 +110,7 @@ Kontrak BE: dua `POST /auth/refresh` serentak dengan cookie yang sama dianggap *
 - `requestPersistentStorage()` (`src/lib/pwa/persist-storage.ts`) memanggil `navigator.storage.persist()` agar peramban tidak menggusur IndexedDB yang berisi transaksi belum tersinkron.
   - Fungsi ini dipanggil `AppShell` saat mount, dan hanya diminta **sekali per muat halaman**: hasilnya di-memo, jadi remount atau StrictMode tidak meminta ulang.
   - Hasilnya `'persisted' | 'denied' | 'unsupported'`. Bila penyimpanan sudah persisten, `persist()` tidak dipanggil lagi.
+  - Bila `persist()` atau `persisted()` reject, hasilnya `'denied'` tanpa melempar, dan kegagalan itu tidak di-memo sehingga pemanggilan berikutnya mencoba lagi.
   - Di Sprint 1 hasilnya belum ditampilkan. Penanda "belum tersinkron" (PRD §risiko) menyusul bersama F05.
 
 ### 4.4 Indikator offline
@@ -158,7 +159,7 @@ Kontrak BE: dua `POST /auth/refresh` serentak dengan cookie yang sama dianggap *
 - **Single-flight:**
   - Dalam satu tab, pemicu selama sinkron berjalan tidak memulai push kedua. Pemicu itu menambah satu putaran setelah putaran berjalan selesai, agar operasi yang baru diantre ikut terkirim.
   - Lintas tab memakai `navigator.locks` (`batas-harian:sync`, `ifAvailable`). Tab yang tidak mendapat kunci melewatkan gilirannya. Tanpa Web Locks, hanya single-flight per tab; pengiriman ganda lintas tab ditangani server lewat `duplicate`.
-- **Backoff:** setiap kegagalan menjadwalkan retry `min(baseDelayMs · 2^(n−1), maxDelayMs)` (bawaan 1 detik s.d. 5 menit). Berhasil → hitungan direset. Retry yang jatuh saat offline atau belum login dilewati; event `online` memicu lagi.
+- **Backoff:** setiap kegagalan menjadwalkan retry `min(baseDelayMs · 2^(n−1), maxDelayMs)` (bawaan 1 detik s.d. 5 menit). Hitungan direset hanya bila putaran benar-benar berjalan dan berhasil; kalah kunci lintas tab tidak mereset backoff dan tidak menjadwalkan retry. Retry yang jatuh saat offline atau belum login dilewati; event `online` memicu lagi.
 
 ### 4.9 Catatan tes IndexedDB
 
