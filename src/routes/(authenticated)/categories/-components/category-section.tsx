@@ -43,7 +43,7 @@ export function CategorySection({
                   archived ? (
                     <StatusBadge>Diarsipkan</StatusBadge>
                   ) : category.monthlyLimit !== null ? (
-                    'Jatah per bulan'
+                    'Jatah default periode berikutnya'
                   ) : undefined
                 }
                 title={category.name}

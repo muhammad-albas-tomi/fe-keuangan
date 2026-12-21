@@ -95,7 +95,9 @@ describe('halaman kategori', () => {
           .getAllByRole('listitem')
           .map((row) => row.textContent),
       ).toEqual([
-        expect.stringMatching(/^Makan.*Jatah per bulan.*Rp\s1\.500\.000$/),
+        expect.stringMatching(
+          /^Makan.*Jatah default periode berikutnya.*Rp\s1\.500\.000$/,
+        ),
         'Transport',
       ])
       expect(within(fixed).getAllByRole('listitem')).toHaveLength(1)
@@ -195,7 +197,7 @@ describe('halaman kategori', () => {
       })
 
       expect(dialog).toHaveTextContent(
-        'Total jatah dibandingkan dengan dana fleksibel setelah anggaran diisi.',
+        'Jatah default untuk periode berikutnya. Jatah periode ini diatur di layar Anggaran.',
       )
       expect(dialog).toHaveTextContent(
         'Pengeluarannya dihitung dalam batas harian.',

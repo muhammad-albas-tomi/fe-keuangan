@@ -134,7 +134,7 @@ export function CategoryFormSheet({
         </div>
         <RupiahInput
           error={errors.monthlyLimit}
-          hint="Total jatah dibandingkan dengan dana fleksibel setelah anggaran diisi."
+          hint="Jatah default untuk periode berikutnya. Jatah periode ini diatur di layar Anggaran."
           label="Jatah bulanan (opsional)"
           placeholder="0"
           value={monthlyLimit}
