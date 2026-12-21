@@ -37,7 +37,14 @@ Sesi mengikuti D-18 (token di memori + cookie refresh HttpOnly). Masuk memakai e
   - 200 → sesi dipasang.
   - 401 (`refreshTokenInvalid`, `refreshTokenReused`) atau 403 (`originNotAllowed`) → sesi dikosongkan, `anonymous`.
   - Tanpa respons atau 5xx → `markOffline()` (token dibuang, `user` dipertahankan), `offline`.
-- `signOutAction({ keepLocalData? })` menunggu refresh yang sedang berjalan (agar sesi tidak terpasang lagi), memanggil `POST /auth/logout` di bawah lock yang sama, lalu **selalu** mengosongkan sesi lokal (cache query ikut kosong) walau request gagal, dan menyiarkan `signed-out` ke tab lain. Default: data lokal ikut dihapus (`wipeLocalData`, A-10). `keepLocalData: true` mempertahankan IndexedDB (data, pemilik, cache profil, PIN); hanya dipakai layar kunci setelah PIN salah 5× (K-6).
+- `signOutAction({ keepLocalData? })` menunggu refresh yang sedang berjalan (agar sesi tidak terpasang lagi), memanggil `POST /auth/logout` di bawah lock yang sama, lalu **selalu** mengosongkan sesi lokal (cache query ikut kosong) walau request gagal, dan menyiarkan `signed-out` ke tab lain. Default: data lokal ikut dihapus (`wipeLocalData` → `clearAllUserData`, semua store termasuk kv: PIN, pemilik, cache profil, A-10). Kegagalan penghapusan lokal ditelan, karena `ensureOwner` pada masuk berikutnya tetap membersihkan data pengguna lain. `keepLocalData: true` mempertahankan IndexedDB (data, pemilik, cache profil, PIN); hanya dipakai layar kunci setelah PIN salah 5× (K-6).
+  - Antrean belum tersinkron ikut hilang; Profil memperingatkan jumlahnya (`countPending`) sebelum keluar.
+  - Keluar dari UI **butuh internet** (tombol nonaktif saat offline) agar cookie refresh benar-benar dicabut. Bila request logout gagal (server tak terjangkau), cookie baru kedaluwarsa sendiri dan membuka aplikasi online berikutnya memulihkan sesi.
+- `deleteAccountAction(password)` → `DELETE /me` (D-20):
+  - Memakai `authHttp` + header `Authorization` manual, bukan `api`: (1) browser hanya menerapkan `Set-Cookie` penghapus cookie refresh pada request `withCredentials`, (2) interceptor `api` menganggap setiap 401 sebagai token kedaluwarsa, padahal `reauthFailed` (sandi salah) juga 401, sehingga sandi salah terkirim dua kali dan melipatgandakan hitungan throttle.
+  - Sebelum mengirim, sesi dipastikan segar (`expiresAt` > 30 detik, kalau tidak `refreshSession`). 401 selain `reauthFailed` → refresh satu kali lalu ulangi satu kali.
+  - Sukses (204): store `anonymous`, broadcast `signed-out`, `wipeLocalData()`. Gagal: `ActionResult` dengan `message` dan `error` (`reauthFailed` → field sandi, lainnya → pesan umum). Offline atau sesi berakhir saat refresh → `ok: false` tanpa menghapus apa pun.
+- `updateSessionUser(user)`: hasil `GET/PATCH /me` ke store, cache offline, dan tab lain (pesan `{type:'user'}`; tidak menaikkan versi sesi sehingga tidak mengganggu dedup refresh). Diabaikan bila bukan pengguna sesi atau tidak berubah.
 
 ### 3.3 Refresh: single-flight dan lintas tab
 
@@ -72,7 +79,7 @@ Kontrak BE: dua `POST /auth/refresh` serentak dengan cookie yang sama dianggap *
   - Hasil `anonymous` → `redirect('/sign-in', { redirect: location.href })`. Hasil `offline` → buka offline bila profil cache dan PIN ada (§3.9), selain itu `redirect('/sign-in', { offline: 1 })`.
   - Setelah sesi ada (online atau buka offline), `syncPinStatus()` membaca PIN dari IndexedDB di **setiap** navigasi. Belum ada PIN → hanya `/security` dan `/profile` (memuat tombol Keluar) yang terbuka, tujuan lain dialihkan ke `/security` (K-5). Komponen rute: `LockGate` membungkus `AppShell` (§3.9).
 - `(auth)/route.tsx` `beforeLoad`: status `unknown` → refresh dulu. Jika `authenticated`, diarahkan ke `/`, jadi pengguna dengan cookie refresh valid tidak perlu masuk lagi.
-- `/sign-in` `validateSearch`: `redirect` hanya diterima bila path internal (`/…`, bukan `//…` atau `/\…`) untuk mencegah open redirect. `offline=1` menampilkan `NETWORK_ERROR_MESSAGE`; `pinLocked=1` menampilkan pesan PIN salah 5× (§3.9). Form masuk memakai satu field "Email atau username" (`identifier`); polish layar di S1-FE-7.
+- `/sign-in` `validateSearch`: `redirect` hanya diterima bila path internal (`/…`, bukan `//…` atau `/\…`) untuk mencegah open redirect. `offline=1` menampilkan `NETWORK_ERROR_MESSAGE`; `pinLocked=1` menampilkan pesan PIN salah 5× (§3.9). Form masuk memakai satu field "Email atau username" (`identifier`); layarnya dijelaskan di §7.4.
 
 ### 3.7 Batasan yang diketahui
 
@@ -110,7 +117,7 @@ PIN 6 digit mengunci aplikasi di satu perangkat. Seluruhnya lokal: tidak ada end
   - Belum ada PIN: langsung alur buat PIN dua langkah (PIN, ulangi). Tidak sama → kembali ke langkah 1 tanpa menyimpan.
   - Sudah ada PIN: baris "Ubah PIN" membuka alur tiga langkah (PIN lama, PIN baru, ulangi). PIN lama diperiksa lewat `verifyPin`, jadi salah di sini ikut dihitung ke batas 5×. Mencapai batas mengunci pad dan menonaktifkan "Ubah PIN" dengan pesan; tidak ada keluar otomatis di halaman ini, itu tugas layar kunci (§3.9).
   - Tanpa WebCrypto (`isPinSupported()` false) halaman hanya menampilkan pesan agar membuka lewat HTTPS.
-  - Rute belum ada di navigasi bawah dan `routeTree.gen.ts` meregenerasi di S1-FE-13.
+  - Halaman ini dibuka dari Profil (tautan `<Link to="/security">`), bukan dari navigasi bawah.
 - **Tes:** `crypto.subtle` dan `TextEncoder` tidak ada di jsdom; setiap file tes yang memakai PIN memasang `webcrypto` dan `TextEncoder` dari Node ke `globalThis` di dalam file itu sendiri. Hash diuji terhadap `pbkdf2Sync` Node sebagai implementasi pembanding independen.
 
 ### 3.9 Gerbang kunci aplikasi (D-19, D-18, S1-FE-12)
@@ -136,6 +143,17 @@ Gerbang hanya pembatas **UI**. Sesi di memori (access token) tetap hidup saat te
   - `useSessionRecovery()` (`src/lib/lock/recovery.ts`): selama `offline`, event `online` memicu `refreshSession()`. `authenticated` → lanjut normal; `anonymous` → `/sign-in?redirect=`; masih gagal → tetap baca-saja. Berjalan juga saat layar kunci tampil. Guard rute juga mencoba refresh lagi pada setiap navigasi selama `offline`.
 - **Batas ancaman:** gerbang adalah penghalang UI untuk orang yang memegang perangkat terbuka. Data di IndexedDB dan access token di memori tidak dienkripsi; pengguna yang bisa menjalankan JS di origin atau membuka DevTools melewati gerbang (§3.8 menjelaskan batas PIN). Data yang belum tersimpan di dalam halaman (isian form) hilang saat terkunci karena halaman dilepas.
 - **Tes:** `test/routes/lock-gate.test.tsx` (rute nyata, IndexedDB palsu, PBKDF2 sungguhan; jam palsu untuk idle 60 detik), `test/lib/lock/{triggers,gate,recovery}.test.tsx`, `test/components/lock/lock-screen.test.tsx`, `test/lib/auth/lock-session.test.ts`. Di bawah jam palsu PBKDF2 (thread pool Node) tidak ikut maju, jadi tes idle membuka gerbang lewat store.
+
+### 3.10 Pengikatan data lokal ke pemilik sesi (`src/lib/db/owner.ts`)
+
+- **Masalah:** IndexedDB (cache akun/kategori, antrean sinkron, PIN, cache profil) tidak ikut hilang saat sesi berakhir. Pengguna lain yang masuk di perangkat yang sama tidak boleh melihatnya.
+- **Mekanisme:** `kv['session.owner']` berisi id pemilik seluruh isi DB. `establishSession` (login, daftar, refresh) memanggil `ensureOwner(user.id)` **sebelum** sesi dipasang ke store:
+  - pemilik sama → tidak ada yang berubah (data, antrean, dan PIN dipertahankan);
+  - pemilik berbeda **atau belum tercatat** → semua store dikosongkan dan pemilik baru ditulis, dalam **satu transaksi** (tanpa jendela data setengah terhapus, aman antar-tab).
+- Setelah itu `cacheSessionUser(user)` menyimpan `UserDto` di `kv['session.user']` untuk buka offline (§3.9). Penulisan hanya bila `user.id` = pemilik tercatat; `getCachedSessionUser()` mengembalikan `undefined` bila id cache tidak sama dengan pemilik.
+- **Gagal tertutup:** bila pengikatan gagal (IndexedDB error), `establishSession` melempar dan sesi tidak dipasang. `loginAction`/`registerAction` melaporkan `LOCAL_DATA_ERROR_MESSAGE`. Tanpa IndexedDB sama sekali (`indexedDB` tidak ada) tidak ada data lokal yang perlu diikat, jadi dilewati.
+- **Serialisasi lintas tab:** `loginAction`/`registerAction` menjalankan `POST` + `establishSession` di bawah Web Lock yang sama dengan refresh dan logout (`AUTH_LOCK_NAME`; tanpa Web Locks tetap berjalan tanpa serialisasi). Tidak ada lock bersarang: `establishSession` tidak me-refresh, dan `performRefresh` memanggilnya dari dalam lock miliknya sendiri. Dua tab yang masuk sebagai pengguna berbeda hampir bersamaan jadi bergiliran: pemegang lock **terakhir** menjadi pemilik DB (data pengguna sebelumnya dikosongkan) dan sesinya disiarkan lewat BroadcastChannel, jadi tab yang kalah ikut memakai sesi pemilik tercatat.
+- Cache query (TanStack) dikosongkan otomatis oleh `#/lib/query` saat id pengguna di store berubah atau menjadi kosong (§3.5).
 
 ## 4. PWA & offline
 
@@ -245,8 +263,9 @@ Gerbang hanya pembatas **UI**. Sesi di memori (access token) tetap hidup saat te
 ## 7. Kerangka layar
 
 - Rute grup `(authenticated)` dirender di dalam `AppShell` (`src/components/layout/app-shell.tsx`): satu kolom `max-w-md` di tengah, mobile-first, dengan padding `env(safe-area-inset-*)` untuk poni dan home indicator. Efektif penuh di perangkat setelah `index.html` memakai `viewport-fit=cover`.
-- Navigasi bawah (`BottomNav`) dibentuk dari `NAV_ITEMS` (`src/components/layout/nav-items.ts`) dan **disembunyikan bila item < 2**. Sprint 1 awal hanya berisi Beranda. Item fitur ditambahkan di `NAV_ITEMS`, bukan di komponen. Item `/` aktif hanya pada path persis.
-- Beranda menampilkan empty state sampai anggaran bulanan (F02) tersedia.
+- Navigasi bawah (`BottomNav`) dibentuk dari `NAV_ITEMS` (`src/components/layout/nav-items.ts`): Beranda, Akun, Kategori, Profil. Komponen **disembunyikan bila item < 2**. Item fitur ditambahkan di `NAV_ITEMS`, bukan di komponen. Item `/` aktif hanya pada path persis. Keamanan (`/security`) tidak punya tab; dibuka dari Profil.
+- Daftar rute: `(auth)` = `/sign-in`, `/sign-up` (publik); `(authenticated)` = `/`, `/accounts`, `/categories`, `/profile`, `/security`. Guard dan gerbang kunci: §3.6 dan §3.9.
+- **`src/routeTree.gen.ts` di-commit.** Dev server dan `pnpm generate-routes` (`tsr generate`) menulisnya; setiap menambah, memindah, atau menamai ulang rute, jalankan perintah itu dan commit hasilnya, kalau tidak tipe `<Link to>` tidak mengenal rute baru. Komponen lokal rute berada di `-components/` (diabaikan generator).
 
 ### 7.1 Komponen UI dasar (`src/components/ui`)
 
@@ -295,3 +314,72 @@ Gerbang hanya pembatas **UI**. Sesi di memori (access token) tetap hidup saat te
 - Kelas bersama di `src/components/ui/cx.ts`: `focusRing`, `cardClass`, `pageTitleClass`, `noticeClass` (kotak informasi/peringatan nonkritis).
 - Komponen presentasi tambahan: `BigNumber` (label + angka besar + satuan + keterangan; dipakai total saldo di Akun), `StatusBadge` (pill `neutral | good | bad`; dipakai "Diarsipkan", "Perubahan disimpan", notifikasi PIN), `ListGroup` (pembungkus daftar). `BottomNav` memakai ikon garis (`nav-icons.tsx`) lewat `NavItem.icon`; penanda aktif berupa pill lime di balik ikon.
 - `prefers-reduced-motion: reduce` mematikan transisi/animasi secara global di `styles.css`.
+
+### 7.4 Layar masuk dan daftar (`src/routes/(auth)`)
+
+- `/sign-in` dan `/sign-up` berada di bawah guard `(auth)/route.tsx` (§3.6). Keduanya memakai `AuthLayout` (`-components/auth-layout.tsx`): kolom `max-w-md` selaras `AppShell`, judul app berupa teks, form langsung terlihat, tombol utama lebar penuh, tautan peralihan masuk ↔ daftar di bawah. Tanpa tombol Google (D-25).
+- Search param (`validateSearch`): `redirect` (path internal saja, `parseRedirect` di `-components/redirect.ts`; tautan peralihan ikut membawanya; setelah sukses `navigate({ href: redirect ?? '/' })`), `offline=1` (pesan `NETWORK_ERROR_MESSAGE`, `role="status"`), `pinLocked=1` (§3.9), dan `deleted=1` (diisi Profil setelah akun dihapus → pesan "Akunmu sudah dihapus…"; menggantikan pesan offline bila keduanya ada).
+- **Masuk:** satu field "Email atau username" (di-trim) + "Kata sandi" → `loginAction`. Tombol nonaktif sampai kedua field terisi. Kegagalan (`invalidCredentials`, `tooManyRequests`, jaringan) tampil sebagai satu pesan form (`role="alert"`) dari `result.message`.
+- **Daftar:** email, username, nama, kata sandi → `registerAction`.
+  - Username otomatis huruf kecil saat mengetik; petunjuk pola 3–30 `[a-z0-9_.]` di bawah field.
+  - Validasi klien (`-components/validation.ts`) mencerminkan kontrak: email berformat, username `^[a-z0-9_.]{3,30}$`, nama 1–100 (di-trim), sandi 8–128. Dijalankan saat kirim; error per field dan fokus pindah ke field pertama yang salah; error satu field hilang saat field itu diketik.
+  - Error server dipetakan per field lewat `attr` (`-components/register-errors.ts`): `emailTaken` → email, `usernameTaken` → username (keduanya bisa muncul sekaligus), `matches`/panjang → pesan konteks field. Error tanpa `attr` (429, 5xx, jaringan) tampil sebagai pesan form.
+- Kirim ganda dicegah dengan ref (`submittingRef`), bukan hanya state, karena dua event submit dalam satu tick belum melihat state baru. Tombol memakai `loading` (`aria-busy`) dan tetap terkunci sampai navigasi.
+- `PasswordField` (TextField + tombol tampil/sembunyikan sandi, `aria-pressed`, target sentuh 44 px). Tes: `test/routes/auth`; `data-testid` `identifier-input`, `password-input`, `submit-button` dipakai tes rute dan dipertahankan.
+
+### 7.5 Beranda (`/`, `src/routes/(authenticated)/-components/home-page.tsx`)
+
+- Beranda Sprint 1 **tanpa angka anggaran**: engine batas harian dipakai di Sprint 2. Isi, dari atas:
+  - Sapaan dengan nama pengguna (store sesi).
+  - **Total saldo** akun aktif + jumlah akun aktif (`BigNumber`, `formatRupiah`), dari `useAccounts()`. Tanpa akun aktif: `EmptyState` "Mulai dari akun pertamamu" dengan tautan ke `/accounts`. Data dari cache perangkat (offline) diberi catatan. Gagal memuat: pesan dengan tombol "Coba lagi".
+  - **Kategori aktif**: jumlah fleksibel dan tetap, dari `useCategories()` (kategori diarsipkan tidak dihitung).
+  - Dua tautan aksi cepat: Kelola akun, Kelola kategori.
+  - Satu kalimat bahwa batas harian tampil setelah anggaran bulanan tersedia.
+- Beranda tidak punya kueri sendiri: memakai hook akun dan kategori yang sama dengan layarnya (cache query dibagi, jadi berpindah layar tidak menambah request bila data masih segar). Parameter `?aksi=catat` dari shortcut PWA (§4.2) belum dibaca; F05 (S2).
+
+### 7.6 Layar akun / dompet (`/accounts`, F04)
+
+- **Rute:** `src/routes/(authenticated)/accounts/index.tsx` → `AccountsPage` (`-components/accounts-page.tsx`). Form tambah/ubah adalah `Sheet` (`-components/account-form-sheet.tsx`), bukan rute terpisah.
+- **Kode data** (`src/lib/accounts/`): `api.ts` (`fetchAccounts`, `createAccount`, `updateAccount`, `sortAccounts`, tipe `AccountInput`/`AccountPatch`), `queries.ts` (`useAccounts`, `useCreateAccount`, `useUpdateAccount`; query key `['accounts']`), `form.ts` (`validateAccountForm`, `diffAccount`, `toAccountFormErrors`), `icons.tsx`, `account-types.ts`.
+- **Satu GET untuk semua tampilan:** `GET /accounts?status=all&isPaginate=false&orderBy=createdAt:ASC` dipanggil sekali; pemisahan aktif/diarsipkan dan total saldo dihitung di klien, sehingga satu cache IndexedDB melayani kedua tampilan. Total saldo = jumlah `balance` akun **aktif** (S1: `balance == openingBalance`; S2 mengganti rumusnya tanpa mengubah layar).
+- **Offline (A-11): baca-saja dari cache, mutasi dinonaktifkan.**
+  - Setiap GET sukses mengganti isi store `accounts` (`replaceAll`); gagal menulis cache tidak menggagalkan tampilan.
+  - `fetchAccounts` membaca cache bila `navigator.onLine === false` **atau** request tidak mendapat respons terstruktur (`ApiError.isNetworkError()`). Error terstruktur (4xx/5xx) dilempar dan tampil sebagai state error dengan "Coba lagi", bukan diam-diam diganti cache.
+  - Hasil query `{ accounts, source: 'network' | 'cache' }`. Mutasi hanya aktif bila `online && source === 'network'`; selain itu tombol tambah nonaktif dengan pesan (`role="status"`, `aria-describedby`) dan baris tidak bisa diketuk.
+  - Query memakai `networkMode: 'always'` (tanpa itu TanStack menunda query offline dan cache tak pernah dibaca). Pemuatan ulang saat koneksi kembali dipicu hook lewat `useOnlineStatus`, **bukan** `refetchOnReconnect`: `onlineManager` TanStack menganggap aplikasi online sejak awal, jadi tab yang dibuka saat offline tidak memicu refetch pada event `online` pertama.
+  - Setelah mutasi sukses, respons server disisipkan ke cache query (`setQueryData`) dan IndexedDB (`put`); tidak ada GET ulang.
+- **Form:** nama (1–50, di-trim), tipe (`SegmentedControl` tunai/bank/e-wallet), saldo awal (`RupiahInput`, integer ≥ 0), ikon (radio grid `IconPicker`).
+  - Ikon form baru mengikuti tipe sampai pengguna memilih ikon sendiri.
+  - `PATCH` hanya mengirim field yang berubah (`diffAccount`); tanpa perubahan, form menutup tanpa request. Penting untuk S2, saat `openingBalance` mungkin dikunci setelah ada transaksi.
+  - Error server dipetakan per field lewat `attr` + peta `src/lib/errors` (mis. 409 `accountNameTaken` di `name`); sisanya pesan umum.
+- **Arsip:** dari form ubah, "Arsipkan akun" / "Buka arsip" membuka `ConfirmDialog`, lalu `PATCH { archived }`. Akun arsip tidak dijumlahkan di total dan tersembunyi sampai toggle "Tampilkan diarsipkan (n)" dinyalakan. **Tidak ada tombol hapus** (K-3); `DELETE /accounts/:id` dan 409 menyusul di S2.
+- **Set ikon** (`ACCOUNT_ICONS`): `wallet`, `cash`, `bank`, `card`, `ewallet`, `coins`, `safe`, `briefcase`, `home`, `chart`. Nilai `key` tersimpan di server (`AccountDto.icon`, pola `^[a-z0-9-]{1,32}$`), jadi **jangan mengubah atau menghapus key yang ada**; hanya boleh menambah. Key tak dikenal digambar sebagai ikon dompet. `icons.test.tsx` menjaga keunikan dan kecocokan pola BE.
+
+### 7.7 Layar kategori (`/categories`, F06)
+
+- **Rute** `src/routes/(authenticated)/categories/index.tsx` (+ `-components/`). Data di `src/lib/categories/`: `api.ts` (`loadCategories`, `createCategory`, `updateCategory`, `setCategoryArchived`), `queries.ts` (`useCategories`, `useSaveCategory`, `useArchiveCategory`), `group.ts` (pemisahan per `kind`, urut nama), `form.ts` (validasi klien, `buildPatch`), `errors.ts`.
+- **Tidak ada tombol hapus** (K-3): hanya arsip / buka arsip lewat `PATCH { archived }` dari sheet ubah.
+- **Pengambilan data:** satu `GET /categories?status=all&isPaginate=false` (`limit` BE maksimal 100 dan jumlah kategori per pengguna kecil). Aktif/diarsipkan disaring di klien (toggle "Tampilkan yang diarsipkan"), jadi toggle tetap bekerja offline.
+- **Cache dan offline (A-11):** GET sukses menimpa store `categories` (`replaceAll`). Gagal karena **jaringan** dan store tidak kosong → daftar dari IndexedDB (`source: 'cache'`), layar **baca-saja** (tombol Tambah nonaktif, baris tidak bisa diketuk, catatan "Mode baca-saja"). Store kosong → layar error dengan "Coba lagi". Error server (4xx/5xx) tidak jatuh ke cache.
+  - `networkMode: 'always'` dan `retry: false` agar fungsi query jalan saat `navigator.onLine === false` dan kegagalan jaringan tidak diulang tiga kali. Saat koneksi kembali sementara data masih dari cache, daftar diambil ulang otomatis.
+  - Mutasi tidak diantrekan: kegagalan jaringan tampil sebagai pesan di sheet. Sukses → respons ditulis ke IndexedDB dan cache query, tanpa GET ulang.
+- **`kind` dan batas harian (BR-2):** daftar dibagi "Fleksibel" (dihitung dalam batas harian) dan "Tetap" (tagihan rutin, tidak dihitung), masing-masing dengan kalimat bantu yang juga muncul di form. BE menyemai 11 kategori bawaan saat registrasi (6 fleksibel, 5 tetap, D-23).
+- **Jatah bulanan** (`monthlyLimit`) opsional untuk kedua jenis: kosong dikirim `null`, harus integer ≥ 1. Validasi Σ jatah ≤ F baru di Sprint 2 (D-11).
+- **Ubah:** `PATCH` hanya berisi field yang berubah; tanpa perubahan, sheet menutup tanpa API.
+- **Error:** 409 `categoryNameTaken` → field nama (walau `attr` kosong); error validasi BE dipetakan per field lewat `src/lib/errors/map.ts`; jaringan → `NETWORK_ERROR_MESSAGE`. Keadaan kosong (akun lama/uji tanpa kategori) → `EmptyState` dengan aksi tambah.
+
+### 7.8 Halaman Profil (`/profile`, `src/routes/(authenticated)/profile`, `src/lib/profile`)
+
+- Satu kolom: **Akun** (nama, username, email read-only), **Preferensi** (zona waktu, tanggal mulai periode), **Keamanan** (tautan ke `/security`), **Sesi** (Keluar), **Zona berbahaya** (Hapus akun). Aksinya: `signOutAction` dan `deleteAccountAction` (§3.2).
+- Formulir mengirim `PATCH /me` hanya dengan field yang berubah (`diffProfile`), dinormalisasi seperti BE (trim nama; username trim + huruf kecil). Error server dipetakan per field lewat `attr` (`usernameTaken` selalu ke field username), sisanya pesan umum (`mapProfileError`).
+- Zona waktu: Asia/Jakarta, Asia/Makassar, Asia/Jayapura di atas, lalu `Intl.supportedValuesOf('timeZone')` (tanpa dukungan Intl hanya tiga zona Indonesia). Tanggal mulai periode 1–31 dengan keterangan clamp D-06 dan catatan "berlaku untuk periode berikutnya" (A-6; logika efeknya di S2/S3).
+- Halaman menampilkan profil dari store sesi dan menyegarkannya dari `GET /me` saat dibuka (online dan masih ada pengguna di store). Isian yang belum disentuh ikut diperbarui; isian yang sedang diedit tidak ditimpa. Offline: baca-saja; simpan, keluar, dan hapus akun dinonaktifkan.
+- Setelah keluar atau hapus akun, dokumen dimuat ulang penuh ke `/sign-in` (`profileNavigation.toSignIn`) agar seluruh state memori terbuang; hapus akun menambahkan `?deleted=1`. Kueri `/me` dinonaktifkan begitu pengguna hilang dari store: cache query dikosongkan saat sesi berakhir, dan pengambilan ulang tanpa token akan menghasilkan 401 yang memicu pengalihan `?redirect=/profile`, menimpa pengalihan keluar.
+
+## 8. Verifikasi manual terhadap API nyata
+
+Dilakukan sebelum merge Sprint 1 (S1-FE-13). Jangan memakai server dev yang sedang dipakai pengembang lain.
+
+- **Instance API kedua dengan DB sendiri:** di repo BE, `DATABASE_NAME=<db> pnpm migration:run`, lalu `PORT=3201 CORS_ORIGINS=http://localhost:3113 DATABASE_NAME=<db> node dist/main` (jalankan `pnpm build` bila `dist` tertinggal). FE: `API_URL=http://localhost:3201/api/v1 pnpm exec vite dev --port 3113`. Origin FE harus sama persis dengan `CORS_ORIGINS` (cookie refresh memakai credentials). Hati-hati mematikan proses: jangan `pkill -f dist/main`, itu juga mengenai `nest start --watch` milik orang lain; matikan lewat PID.
+- **Alur yang dijalankan:** daftar (dengan username) → buat PIN (dua langkah) → tambah akun → kategori bawaan 11 (6 fleksibel, 5 tetap) → diam 60 detik → layar kunci → PIN salah lalu benar → muat ulang (cold start, terkunci lagi) → keluar → masuk dengan **username** → PIN dibuat ulang (data lokal dan PIN terhapus saat keluar; akun dan kategori kembali dari server) → hapus akun (sandi salah ditolak, sandi benar → `/sign-in?deleted=1`) → IndexedDB `batas-harian` kosong di semua store (`accounts`, `categories`, `kv`, `outbox`) dan tidak ada cookie yang terbaca JS.
+- **Pemeriksaan PWA** (`pnpm build && pnpm preview`): manifest tersaji di `/manifest.webmanifest`, `sw.js` terdaftar dan mengontrol halaman, app shell di-precache, tidak ada `runtimeCaching` untuk `/api` (§4.1).
