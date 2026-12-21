@@ -17,16 +17,23 @@ type SignInSearch = {
   offline?: 1
   /** Diisi layar profil setelah akun dihapus. */
   deleted?: 1
+  /** Diisi layar kunci setelah PIN salah 5×; data lokal dipertahankan. */
+  pinLocked?: 1
 }
 
 export const ACCOUNT_DELETED_MESSAGE =
   'Akunmu sudah dihapus. Semua datamu telah dihapus dari server dan perangkat ini.'
+
+export const PIN_LOCKED_MESSAGE =
+  'PIN salah terlalu sering, jadi kamu dikeluarkan. Masuk lagi dengan kata sandi. Datamu di perangkat ini tetap tersimpan.'
 
 export const Route = createFileRoute('/(auth)/sign-in')({
   validateSearch: (search: Record<string, unknown>): SignInSearch => ({
     redirect: parseRedirect(search.redirect),
     offline: search.offline === 1 || search.offline === '1' ? 1 : undefined,
     deleted: search.deleted === 1 || search.deleted === '1' ? 1 : undefined,
+    pinLocked:
+      search.pinLocked === 1 || search.pinLocked === '1' ? 1 : undefined,
   }),
   component: SignIn,
 })
@@ -43,9 +50,11 @@ function SignIn() {
 
   const notice = search.deleted
     ? ACCOUNT_DELETED_MESSAGE
-    : search.offline
-      ? NETWORK_ERROR_MESSAGE
-      : null
+    : search.pinLocked
+      ? PIN_LOCKED_MESSAGE
+      : search.offline
+        ? NETWORK_ERROR_MESSAGE
+        : null
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()

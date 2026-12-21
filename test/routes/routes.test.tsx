@@ -5,9 +5,18 @@ import { NETWORK_ERROR_MESSAGE } from '#/lib/auth'
 import type { RefreshResult } from '#/lib/auth'
 import { authStore, defaultInitState } from '#/lib/auth/store'
 import type { SessionStatus } from '#/lib/auth/store'
+import { getPinStatus } from '#/lib/lock/pin'
+import { defaultLockState, lockStore } from '#/lib/lock/store'
 import { getRouter } from '#/router'
 
 import { makeSession } from '../lib/auth/fixtures'
+
+// Gerbang kunci diuji di test/routes/lock-gate.test.tsx dengan IndexedDB
+// sungguhan; di sini PIN dianggap sudah ada dan layar sudah terbuka.
+jest.mock('#/lib/lock/pin', () => ({
+  ...jest.requireActual<object>('#/lib/lock/pin'),
+  getPinStatus: jest.fn(),
+}))
 
 const mockLoginAction = jest.fn()
 const mockRefreshSession = jest.fn<Promise<RefreshResult>, []>()
@@ -70,6 +79,10 @@ async function submitLogin(identifier: string, password: string) {
 describe('routes', () => {
   beforeEach(() => {
     authStore.setState(defaultInitState)
+    lockStore.setState({ ...defaultLockState, locked: false })
+    jest
+      .mocked(getPinStatus)
+      .mockResolvedValue({ configured: true, failedAttempts: 0, locked: false })
     mockLoginAction.mockReset()
     mockRefreshSession.mockReset()
   })

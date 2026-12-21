@@ -30,6 +30,11 @@ export type AuthStoreActions = {
   clear: (status: 'anonymous' | 'offline') => void
   /** Refresh gagal karena jaringan: token dibuang, `user` dipertahankan. */
   markOffline: () => void
+  /**
+   * Buka offline (S1-FE-12): pasang profil dari cache perangkat selama status
+   * `offline` dan belum ada pengguna di memori.
+   */
+  restoreOfflineUser: (user: UserDto) => void
   /** Perbarui profil sesi yang sedang aktif (pengguna harus sama). */
   updateUser: (user: UserDto) => void
 }
@@ -66,6 +71,12 @@ export const createAuthStore = (
 
     markOffline: () => {
       set({ accessToken: null, expiresAt: null, status: 'offline' })
+    },
+
+    restoreOfflineUser: (user) => {
+      set((state) =>
+        state.status === 'offline' && state.user === null ? { user } : state,
+      )
     },
 
     updateUser: (user) => {

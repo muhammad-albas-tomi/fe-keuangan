@@ -4,6 +4,8 @@ import { env } from '#/config/env'
 import { cacheSessionUser, ensureOwner, wipeLocalData } from '#/lib/db/owner'
 import { ApiError } from '#/lib/errors/api-error'
 import { getMessageByCode } from '#/lib/errors/map'
+import { resetFailures } from '#/lib/lock/pin'
+import { lockStore } from '#/lib/lock/store'
 import type { AuthSessionDto } from '#/types/api/auth'
 import type { UserDto } from '#/types/api/user'
 import type { Response } from '#/types/response'
@@ -132,6 +134,17 @@ function withAuthLock<T>(task: () => Promise<T>): Promise<T> {
   return locks ? locks.request(AUTH_LOCK_NAME, task) : task()
 }
 
+export type EstablishSessionOptions = {
+  /**
+   * Sesi lahir dari sandi yang baru diketik (login/daftar), bukan dari cookie
+   * refresh. Hanya ini yang membuktikan identitas secara interaktif, jadi:
+   * hitungan salah PIN dikembalikan ke 0 (D-19: 5× salah → masuk ulang
+   * online) dan gerbang kunci dibuka (pengguna tidak diminta PIN tepat
+   * setelah mengetik sandi). Refresh senyap TIDAK boleh melakukan keduanya.
+   */
+  interactive?: boolean
+}
+
 /**
  * Mengikat data lokal ke pemilik sesi (`ensureOwner`: IndexedDB milik
  * pengguna lain dikosongkan), memasang sesi hasil login/daftar/refresh ke
@@ -140,10 +153,17 @@ function withAuthLock<T>(task: () => Promise<T>): Promise<T> {
  * dipasang. Cache query dikosongkan otomatis bila pengguna berganti
  * (`#/lib/query`).
  */
-export async function establishSession(session: AuthSessionDto): Promise<void> {
+export async function establishSession(
+  session: AuthSessionDto,
+  { interactive = false }: EstablishSessionOptions = {},
+): Promise<void> {
   try {
     await ensureOwner(session.user.id)
     await cacheSessionUser(session.user)
+
+    // Setelah `ensureOwner`: bila pemilik berganti, PIN lama sudah terhapus
+    // dan tidak ada yang perlu direset.
+    if (interactive && typeof indexedDB !== 'undefined') await resetFailures()
   } catch (cause) {
     throw new LocalDataError('Gagal mengikat data lokal ke pemilik sesi', {
       cause,
@@ -153,6 +173,9 @@ export async function establishSession(session: AuthSessionDto): Promise<void> {
   const issuedAt = Date.now()
 
   authStore.getState().setSession(session, issuedAt)
+
+  if (interactive) lockStore.getState().unlock()
+
   authChannel?.postMessage({
     type: 'session',
     session,
@@ -174,7 +197,7 @@ async function startSession(
     return await withAuthLock(async (): Promise<ActionResult<UserDto>> => {
       const response = await authHttp.post<SessionResponse>(path, body)
 
-      await establishSession(response.data.data)
+      await establishSession(response.data.data, { interactive: true })
 
       return { ok: true, data: response.data.data.user }
     })
@@ -282,12 +305,24 @@ async function clearLocalData(): Promise<void> {
   await wipeLocalData().catch(() => undefined)
 }
 
+export type SignOutOptions = {
+  /**
+   * Pertahankan data lokal (IndexedDB: cache, antrean, PIN). Dipakai saat
+   * PIN salah 5× (K-6): sesi diakhiri, data tetap ada untuk masuk ulang.
+   * Default `false`: keluar manual menghapus data (A-10).
+   */
+  keepLocalData?: boolean
+}
+
 /**
- * `POST /auth/logout`, kosongkan sesi di memori, lalu hapus data lokal
- * (IndexedDB: cache, antrean, PIN; A-10). Sesi lokal tetap dikosongkan walau
- * request gagal (offline); cookie akan kedaluwarsa sendiri.
+ * `POST /auth/logout`, kosongkan sesi di memori (cache query ikut kosong),
+ * lalu hapus data lokal kecuali `keepLocalData` (IndexedDB: cache, antrean,
+ * PIN; A-10). Sesi lokal tetap dikosongkan walau request gagal (offline);
+ * cookie akan kedaluwarsa sendiri.
  */
-export async function signOutAction(): Promise<void> {
+export async function signOutAction({
+  keepLocalData = false,
+}: SignOutOptions = {}): Promise<void> {
   // Refresh yang sedang berjalan bisa memasang sesi lagi setelah logout.
   if (inflightRefresh) await inflightRefresh
 
@@ -300,7 +335,7 @@ export async function signOutAction(): Promise<void> {
     authChannel?.postMessage({ type: 'signed-out' } satisfies AuthBroadcast)
   }
 
-  await clearLocalData()
+  if (!keepLocalData) await clearLocalData()
 }
 
 /** Access token valid, atau satu kali refresh bila hampir/sudah kedaluwarsa. */
