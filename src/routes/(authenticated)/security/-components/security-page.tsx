@@ -47,6 +47,13 @@ export function SecurityPage() {
     setAttempt((value) => value + 1)
   }
 
+  // Percobaan PIN lama di alur ubah bisa menaikkan hitungan salah atau
+  // mengunci PIN; baca ulang status agar ringkasan akurat.
+  function handleCancel() {
+    setChanging(false)
+    setAttempt((value) => value + 1)
+  }
+
   function handleDone(next: Notice) {
     setNotice(next)
     setChanging(false)
@@ -105,7 +112,7 @@ export function SecurityPage() {
           </h2>
           <PinFlow
             mode="change"
-            onCancel={() => setChanging(false)}
+            onCancel={handleCancel}
             onDone={() => handleDone('changed')}
           />
         </section>
