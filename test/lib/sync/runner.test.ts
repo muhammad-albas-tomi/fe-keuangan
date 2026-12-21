@@ -55,7 +55,7 @@ function installLocks(available: boolean) {
     (
       _name: string,
       _options: LockOptions,
-      callback: (lock: Lock | null) => Promise<void>,
+      callback: (lock: Lock | null) => Promise<boolean>,
     ) =>
       callback(available ? { name: SYNC_LOCK_NAME, mode: 'exclusive' } : null),
   )
@@ -351,6 +351,25 @@ describe('lib/sync/runner', () => {
       expect.any(Function),
     )
     expect(push).toHaveBeenCalledTimes(1)
+  })
+
+  it('kalah kunci lintas tab tidak mereset backoff', async () => {
+    await enqueueCreate('tx-1')
+    const { runner, push } = setup()
+
+    push.mockRejectedValue(new Error('Network Error'))
+    await runner.run()
+    await runner.run()
+    expect(runner.getRetryDelay()).toBe(2_000)
+
+    installLocks(false)
+    await runner.run()
+    expect(push).toHaveBeenCalledTimes(2)
+
+    installLocks(true)
+    await runner.run()
+    expect(push).toHaveBeenCalledTimes(3)
+    expect(runner.getRetryDelay()).toBe(4_000)
   })
 
   it('melewati giliran bila kunci sinkron dipegang tab lain', async () => {

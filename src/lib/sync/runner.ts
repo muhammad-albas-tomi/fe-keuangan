@@ -100,25 +100,30 @@ export function createSyncRunner({
 
   // Satu sinkron di seluruh tab. Tab yang tidak mendapat kunci melewatkan
   // gilirannya karena tab pemegang kunci menguras antrean bersama.
+  // Mengembalikan `false` bila task tidak dijalankan karena kalah kunci.
   async function withSyncLock(task: () => Promise<void>) {
     if ('locks' in navigator) {
-      await navigator.locks.request(
+      return navigator.locks.request(
         SYNC_LOCK_NAME,
         { ifAvailable: true },
         async (lock) => {
-          if (lock) await task()
+          if (!lock) return false
+
+          await task()
+
+          return true
         },
       )
-
-      return
     }
 
     await task()
+
+    return true
   }
 
   async function execute() {
     try {
-      await withSyncLock(async () => {
+      const ran = await withSyncLock(async () => {
         let handled: number
 
         do {
@@ -126,7 +131,9 @@ export function createSyncRunner({
           await drain()
         } while (lateTriggers !== handled && canRun())
       })
-      failures = 0
+
+      // Kalah kunci bukan keberhasilan: hitungan backoff tetap.
+      if (ran) failures = 0
     } catch {
       failures += 1
       retryDelay = Math.min(baseDelayMs * 2 ** (failures - 1), maxDelayMs)
