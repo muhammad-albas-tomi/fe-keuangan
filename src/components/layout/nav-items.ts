@@ -9,8 +9,11 @@ export type NavItem = {
   icon?: NavIconName
 }
 
-// Navigasi bawah AppShell. Item fitur lain ditambahkan S1-FE-13; nav baru
-// tampil setelah ada minimal dua item.
+// Navigasi bawah AppShell; tampil setelah ada minimal dua item. Keamanan
+// diakses dari Profil.
 export const NAV_ITEMS: ReadonlyArray<NavItem> = [
   { to: '/', label: 'Beranda', icon: 'home' },
+  { to: '/accounts', label: 'Akun', icon: 'accounts' },
+  { to: '/categories', label: 'Kategori', icon: 'categories' },
+  { to: '/profile', label: 'Profil', icon: 'profile' },
 ]
