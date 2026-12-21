@@ -8,6 +8,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { deleteDB } from 'idb'
 
 import { NETWORK_ERROR_MESSAGE } from '#/lib/auth'
+import { AuthProvider } from '#/lib/auth/context'
 import type { RefreshResult } from '#/lib/auth'
 import { authStore, defaultInitState } from '#/lib/auth/store'
 import type { SessionStatus } from '#/lib/auth/store'
@@ -43,6 +44,13 @@ jest.mock('#/lib/auth', () => ({
   refreshSession: () => mockRefreshSession(),
   signOutAction: (options?: object) => mockSignOutAction(options),
 }))
+// Data Beranda tidak relevan di sini; sisakan keadaan memuat.
+jest.mock('#/lib/accounts/queries', () => ({
+  useAccounts: () => ({ isPending: true, isError: false, data: undefined }),
+}))
+jest.mock('#/lib/categories/queries', () => ({
+  useCategories: () => ({ isPending: true, isError: false, data: undefined }),
+}))
 jest.mock('@sentry/react', () => ({ captureException: jest.fn() }))
 jest.mock('@tanstack/react-router-devtools', () => ({
   TanStackRouterDevtoolsPanel: () => null,
@@ -50,7 +58,7 @@ jest.mock('@tanstack/react-router-devtools', () => ({
 
 const PIN = '135790'
 const WRONG_PIN = '000000'
-const EMPTY_STATE = 'Batas harian tampil setelah anggaran bulanan diisi.'
+const HOME_GREETING = 'Halo, Budi'
 const user = makeUser()
 
 function setStatus(status: SessionStatus) {
@@ -89,7 +97,11 @@ async function renderAt(path: string) {
 
   router.update({ history: createMemoryHistory({ initialEntries: [path] }) })
   await act(async () => {
-    render(<RouterProvider router={router} />)
+    render(
+      <AuthProvider>
+        <RouterProvider router={router} />
+      </AuthProvider>,
+    )
   })
 
   return router
@@ -158,7 +170,7 @@ describe('cold start dengan PIN', () => {
 
     expect(leaked).toBe(false)
     expect(appShell()).not.toBeInTheDocument()
-    expect(screen.queryByText(EMPTY_STATE)).not.toBeInTheDocument()
+    expect(screen.queryByText(HOME_GREETING)).not.toBeInTheDocument()
     expect(
       screen.getByRole('heading', { name: 'Aplikasi terkunci' }),
     ).toBeVisible()
@@ -190,7 +202,7 @@ describe('cold start dengan PIN', () => {
     await typePin(PIN)
 
     await waitFor(() => expect(appShell()).toBeInTheDocument())
-    expect(screen.getByText(EMPTY_STATE)).toBeInTheDocument()
+    expect(screen.getByText(HOME_GREETING)).toBeInTheDocument()
     expect(lockScreen()).not.toBeInTheDocument()
     expect(authStore.getState().accessToken).toBe(tokenBefore)
     expect(mockSignOutAction).not.toHaveBeenCalled()
@@ -325,7 +337,7 @@ describe('PIN wajib (K-5)', () => {
 
     await navigateTo(router, '/')
     await waitFor(() => expect(router.state.location.pathname).toBe('/'))
-    expect(screen.getByText(EMPTY_STATE)).toBeInTheDocument()
+    expect(screen.getByText(HOME_GREETING)).toBeInTheDocument()
     expect(lockScreen()).not.toBeInTheDocument()
   })
 })
@@ -382,7 +394,7 @@ describe('pemicu kunci', () => {
 
       expect(lockScreen()).toBeInTheDocument()
       expect(appShell()).not.toBeInTheDocument()
-      expect(screen.queryByText(EMPTY_STATE)).not.toBeInTheDocument()
+      expect(screen.queryByText(HOME_GREETING)).not.toBeInTheDocument()
     },
   )
 
@@ -432,7 +444,7 @@ describe('buka offline', () => {
     await typePin(PIN)
 
     await waitFor(() => expect(appShell()).toBeInTheDocument())
-    expect(screen.getByText(EMPTY_STATE)).toBeInTheDocument()
+    expect(screen.getByText(HOME_GREETING)).toBeInTheDocument()
     // Sinkron ditahan: sesi belum `authenticated`.
     expect(authStore.getState().status).toBe('offline')
   })
