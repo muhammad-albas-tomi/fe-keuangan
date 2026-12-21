@@ -1,5 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 
+import { pageTitleClass } from '#/components/ui/cx'
+
 export const Route = createFileRoute('/(authenticated)/')({
   component: Home,
 })
@@ -8,8 +10,8 @@ export const Route = createFileRoute('/(authenticated)/')({
 function Home() {
   return (
     <section className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
-      <h1 className="text-xl font-semibold">Beranda</h1>
-      <p className="text-slate-600">
+      <h1 className={pageTitleClass}>Beranda</h1>
+      <p className="text-ink-muted">
         Batas harian tampil setelah anggaran bulanan diisi.
       </p>
     </section>

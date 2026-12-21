@@ -39,7 +39,7 @@ export function PasswordField({
             aria-label="Tampilkan kata sandi"
             aria-pressed={visible}
             className={cx(
-              'absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-lg text-slate-500 hover:text-slate-800',
+              'absolute top-1/2 right-1.5 flex size-10 -translate-y-1/2 items-center justify-center rounded-full text-ink-muted hover:text-ink',
               focusRing,
             )}
             type="button"

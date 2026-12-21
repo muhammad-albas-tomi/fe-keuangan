@@ -111,7 +111,7 @@ export function PinFlow({ mode, onDone, onCancel }: PinFlowProps) {
 
   return (
     <div className="flex flex-col items-center gap-4">
-      <p className="text-sm text-slate-500">
+      <p className="text-sm text-ink-muted">
         Langkah {stepIndex + 1} dari {steps.length}
       </p>
       <PinPad

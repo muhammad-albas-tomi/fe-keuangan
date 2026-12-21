@@ -1,6 +1,13 @@
 import { useState } from 'react'
 
-import { Button, EmptyState, ListItem } from '#/components/ui'
+import {
+  BigNumber,
+  Button,
+  EmptyState,
+  ListGroup,
+  ListItem,
+} from '#/components/ui'
+import { cardClass, noticeClass, pageTitleClass } from '#/components/ui/cx'
 import { useOnlineStatus } from '#/hooks/use-online-status'
 import { ACCOUNT_TYPE_LABEL } from '#/lib/accounts/account-types'
 import { AccountIcon } from '#/lib/accounts/icons'
@@ -29,7 +36,7 @@ export function AccountsPage() {
   return (
     <div className="flex flex-1 flex-col gap-5">
       <header className="flex items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold">Akun</h1>
+        <h1 className={pageTitleClass}>Akun</h1>
         <Button
           aria-describedby={snapshot && !canMutate ? NOTICE_ID : undefined}
           disabled={!canMutate}
@@ -42,7 +49,7 @@ export function AccountsPage() {
 
       {snapshot && !canMutate ? (
         <div
-          className="flex flex-col items-start gap-1 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900"
+          className={`flex flex-col items-start gap-1 ${noticeClass}`}
           id={NOTICE_ID}
           role="status"
         >
@@ -53,7 +60,7 @@ export function AccountsPage() {
           </p>
           {online && fromCache ? (
             <button
-              className="-ml-1 min-h-11 rounded-lg px-1 font-medium underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+              className="-ml-1 min-h-11 rounded-full px-2 font-medium underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
               type="button"
               onClick={() => void query.refetch()}
             >
@@ -144,15 +151,15 @@ function AccountsContent({
 
   return (
     <>
-      <div>
-        <p className="text-sm text-slate-500">Total saldo</p>
-        <p className="text-3xl font-semibold tracking-tight tabular-nums">
-          {formatRupiah(total)}
-        </p>
-        <p className="text-sm text-slate-500">{active.length} akun aktif</p>
+      <div className={`${cardClass} p-6`}>
+        <BigNumber
+          caption={`${active.length} akun aktif`}
+          label="Total saldo"
+          value={formatRupiah(total)}
+        />
       </div>
 
-      <section className="flex flex-col gap-1">
+      <section className="flex flex-col gap-2">
         <h2 className="sr-only">Akun aktif</h2>
         {active.length > 0 ? (
           <AccountList
@@ -160,12 +167,12 @@ function AccountsContent({
             onSelect={canMutate ? onSelect : undefined}
           />
         ) : (
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-ink-muted">
             Semua akun sedang diarsipkan.
           </p>
         )}
         {canMutate && active.length > 0 ? (
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-ink-muted">
             Ketuk akun untuk mengubahnya.
           </p>
         ) : null}
@@ -173,10 +180,10 @@ function AccountsContent({
 
       {archived.length > 0 ? (
         <>
-          <label className="flex min-h-11 items-center gap-3 text-sm text-slate-700">
+          <label className="flex min-h-11 items-center gap-3 text-sm text-ink">
             <input
               checked={showArchived}
-              className="size-5 accent-teal-700"
+              className="size-5 accent-brand"
               role="switch"
               type="checkbox"
               onChange={(event) => onToggleArchived(event.target.checked)}
@@ -185,8 +192,8 @@ function AccountsContent({
           </label>
 
           {showArchived ? (
-            <section className="flex flex-col gap-1">
-              <h2 className="text-sm font-medium text-slate-500">Diarsipkan</h2>
+            <section className="flex flex-col gap-2">
+              <h2 className="text-sm font-medium text-ink-muted">Diarsipkan</h2>
               <AccountList
                 accounts={archived}
                 onSelect={canMutate ? onSelect : undefined}
@@ -207,27 +214,27 @@ function AccountList({
   onSelect?: (account: AccountDto) => void
 }) {
   return (
-    <ul className="-mx-4 border-y border-slate-100">
+    <ListGroup>
       {accounts.map((account) => (
         <ListItem
           className={account.archivedAt === null ? undefined : 'opacity-70'}
           key={account.id}
           leading={
-            <span className="flex size-10 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
+            <span className="flex size-11 items-center justify-center rounded-full bg-accent-soft text-brand">
               <AccountIcon name={account.icon} />
             </span>
           }
           subtitle={ACCOUNT_TYPE_LABEL[account.type]}
           title={account.name}
           trailing={
-            <span className="font-medium text-slate-900">
+            <span className="font-medium text-ink">
               {formatRupiah(account.balance)}
             </span>
           }
           onClick={onSelect ? () => onSelect(account) : undefined}
         />
       ))}
-    </ul>
+    </ListGroup>
   )
 }
 
@@ -236,13 +243,13 @@ function AccountsSkeleton() {
     <div aria-busy="true" className="flex flex-col gap-5" role="status">
       <span className="sr-only">Memuat akun…</span>
       <div className="flex flex-col gap-2">
-        <div className="h-4 w-20 rounded bg-slate-100 motion-safe:animate-pulse" />
-        <div className="h-9 w-48 rounded bg-slate-100 motion-safe:animate-pulse" />
+        <div className="h-4 w-20 rounded-full bg-surface-muted motion-safe:animate-pulse" />
+        <div className="h-9 w-48 rounded-full bg-surface-muted motion-safe:animate-pulse" />
       </div>
       <div className="flex flex-col gap-3">
         {[0, 1, 2].map((row) => (
           <div
-            className="h-14 rounded-lg bg-slate-100 motion-safe:animate-pulse"
+            className="h-16 rounded-card bg-surface-muted motion-safe:animate-pulse"
             key={row}
           />
         ))}

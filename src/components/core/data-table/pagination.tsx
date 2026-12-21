@@ -44,7 +44,7 @@ export function DataTablePagination({ total, page }: DataTablePaginationProps) {
       <nav aria-label="Navigasi halaman" className="flex items-center gap-1">
         <button
           aria-label="Halaman sebelumnya"
-          className="rounded border px-3 py-1 text-sm disabled:opacity-50"
+          className="rounded-full border border-line-strong px-3 py-1 text-sm disabled:opacity-50"
           data-testid="datatable-prev"
           disabled={currentPage === 1 || isPending}
           type="button"
@@ -66,15 +66,10 @@ export function DataTablePagination({ total, page }: DataTablePaginationProps) {
             <button
               aria-current={p === currentPage ? 'page' : undefined}
               aria-label={`Halaman ${p}`}
-              className="rounded border px-3 py-1 text-sm disabled:opacity-50"
+              className={`rounded-full border px-3 py-1 text-sm disabled:opacity-50 ${p === currentPage ? 'border-brand bg-brand text-brand-ink' : 'border-line-strong'}`}
               data-testid={`datatable-page-${p}`}
               disabled={isPending}
               key={p}
-              style={
-                p === currentPage
-                  ? { backgroundColor: '#0f172a', color: '#ffffff' }
-                  : undefined
-              }
               type="button"
               onClick={() => setPage(p)}
             >
@@ -85,7 +80,7 @@ export function DataTablePagination({ total, page }: DataTablePaginationProps) {
 
         <button
           aria-label="Halaman berikutnya"
-          className="rounded border px-3 py-1 text-sm disabled:opacity-50"
+          className="rounded-full border border-line-strong px-3 py-1 text-sm disabled:opacity-50"
           data-testid="datatable-next"
           disabled={currentPage === totalPages || isPending}
           type="button"
@@ -94,7 +89,7 @@ export function DataTablePagination({ total, page }: DataTablePaginationProps) {
           Berikutnya
         </button>
       </nav>
-      <span className="text-xs text-gray-500">
+      <span className="text-xs text-ink-muted">
         Menampilkan Halaman {currentPage} dari {totalPages} halaman
       </span>
     </div>

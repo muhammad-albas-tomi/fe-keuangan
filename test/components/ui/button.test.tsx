@@ -79,7 +79,7 @@ describe('Button', () => {
 
     const button = screen.getByRole('button', { name: 'Hapus' })
 
-    expect(button).toHaveClass('bg-red-600', 'w-full', 'mt-2')
+    expect(button).toHaveClass('bg-danger', 'w-full', 'mt-2')
     expect(button).not.toHaveAttribute('aria-busy')
   })
 })

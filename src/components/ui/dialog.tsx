@@ -133,7 +133,7 @@ function DialogPanel({
   return (
     <div
       className={cx(
-        'fixed inset-0 z-50 flex justify-center bg-slate-900/40',
+        'fixed inset-0 z-50 flex justify-center bg-ink/50',
         isSheet ? 'items-end' : 'items-center p-4',
       )}
       data-testid="dialog-backdrop"
@@ -145,23 +145,23 @@ function DialogPanel({
         aria-labelledby={titleId}
         aria-modal="true"
         className={cx(
-          'flex max-h-[90dvh] w-full flex-col overflow-y-auto bg-white text-slate-900 shadow-xl outline-none',
+          'flex max-h-[90dvh] w-full flex-col overflow-y-auto bg-surface text-ink outline-none',
           isSheet
-            ? 'max-w-md rounded-t-2xl pb-[env(safe-area-inset-bottom)]'
-            : 'max-w-sm rounded-xl',
+            ? 'max-w-md rounded-t-sheet pb-[env(safe-area-inset-bottom)]'
+            : 'max-w-sm rounded-sheet',
         )}
         ref={panelRef}
         role={role}
         tabIndex={-1}
         onKeyDown={handleKeyDown}
       >
-        <div className="flex items-start gap-2 px-4 pt-4">
-          <div className="flex flex-1 flex-col gap-1">
-            <h2 className="text-lg font-semibold" id={titleId}>
+        <div className="flex items-start gap-2 px-6 pt-6">
+          <div className="flex flex-1 flex-col gap-1.5">
+            <h2 className="text-xl font-medium tracking-tight" id={titleId}>
               {title}
             </h2>
             {description ? (
-              <p className="text-sm text-slate-600" id={descriptionId}>
+              <p className="text-sm text-ink-muted" id={descriptionId}>
                 {description}
               </p>
             ) : null}
@@ -170,21 +170,31 @@ function DialogPanel({
             <button
               aria-label="Tutup"
               className={cx(
-                '-mt-1 -mr-1 inline-flex size-11 items-center justify-center rounded-lg text-xl text-slate-500 hover:bg-slate-100',
+                '-mt-1 -mr-2 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-ink hover:bg-surface-muted',
                 focusRing,
               )}
               type="button"
               onClick={onClose}
             >
-              <span aria-hidden="true">×</span>
+              <svg
+                aria-hidden="true"
+                className="size-5"
+                fill="none"
+                stroke="currentColor"
+                strokeLinecap="round"
+                strokeWidth="1.75"
+                viewBox="0 0 24 24"
+              >
+                <path d="M6 6l12 12M18 6 6 18" />
+              </svg>
             </button>
           ) : null}
         </div>
-        <div className="flex flex-col gap-4 px-4 py-4" ref={contentRef}>
+        <div className="flex flex-col gap-4 px-6 py-5" ref={contentRef}>
           {children}
         </div>
         {footer ? (
-          <div className="flex flex-col-reverse gap-2 px-4 pb-4 sm:flex-row sm:justify-end">
+          <div className="flex flex-col-reverse gap-3 px-6 pb-6 sm:flex-row sm:justify-end">
             {footer}
           </div>
         ) : null}

@@ -53,25 +53,25 @@ export function DeleteAccountSection({ online }: { online: boolean }) {
   return (
     <section
       aria-labelledby="profile-danger"
-      className="flex flex-col gap-3 border-t border-red-200 pt-6"
+      className="flex flex-col gap-3 border-t border-danger/30 pt-6"
     >
-      <h2 className="text-sm font-semibold text-red-700" id="profile-danger">
+      <h2 className="text-sm font-medium text-danger" id="profile-danger">
         Zona berbahaya
       </h2>
-      <p className="text-sm text-slate-600">
+      <p className="text-sm text-ink-muted">
         Menghapus akun menghapus seluruh datamu secara permanen. Tindakan ini
         tidak bisa dibatalkan.
       </p>
       <Button
         disabled={!online}
         fullWidth
-        variant="secondary"
+        variant="outline"
         onClick={() => setOpen(true)}
       >
         Hapus akun…
       </Button>
       {online ? null : (
-        <p className="text-xs text-slate-500">Hapus akun butuh internet.</p>
+        <p className="text-xs text-ink-muted">Hapus akun butuh internet.</p>
       )}
 
       <Dialog
@@ -79,7 +79,7 @@ export function DeleteAccountSection({ online }: { online: boolean }) {
         dismissible={!pending}
         footer={
           <>
-            <Button disabled={pending} variant="secondary" onClick={close}>
+            <Button disabled={pending} variant="outline" onClick={close}>
               Batal
             </Button>
             <Button
@@ -98,7 +98,7 @@ export function DeleteAccountSection({ online }: { online: boolean }) {
         title="Hapus akun?"
         onClose={close}
       >
-        <ul className="list-disc space-y-1 pl-5 text-sm text-slate-700">
+        <ul className="list-disc space-y-1 pl-5 text-sm text-ink">
           <li>Semua akun/dompet, kategori, dan catatanmu ikut terhapus.</li>
           <li>Data tidak bisa dipulihkan, tidak ada cadangan.</li>
           <li>Email dan username bisa dipakai orang lain setelahnya.</li>
@@ -122,7 +122,7 @@ export function DeleteAccountSection({ online }: { online: boolean }) {
             }}
           />
           {general ? (
-            <p className="text-sm text-red-600" role="alert">
+            <p className="text-sm text-danger" role="alert">
               {general}
             </p>
           ) : null}

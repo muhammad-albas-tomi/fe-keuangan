@@ -16,7 +16,7 @@ export function DataTableTotal({
 
   return (
     <span
-      className={`text-sm font-medium whitespace-nowrap text-gray-700 ${className ?? ''}`}
+      className={`text-sm font-medium whitespace-nowrap text-ink ${className ?? ''}`}
     >
       {label} {totalData} hasil
     </span>

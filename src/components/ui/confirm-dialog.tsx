@@ -39,7 +39,7 @@ export function ConfirmDialog({
           <Button
             autoFocus
             disabled={pending}
-            variant="secondary"
+            variant="outline"
             onClick={onCancel}
           >
             {cancelLabel}

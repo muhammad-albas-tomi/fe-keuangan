@@ -52,7 +52,7 @@ describe('TextField', () => {
 
     expect(input).toHaveAttribute('id', 'username')
     expect(input).toHaveAttribute('aria-invalid', 'true')
-    expect(input).toHaveClass('border-red-600')
+    expect(input).toHaveClass('border-danger')
     expect(input).toHaveAccessibleDescription(
       'Catatan tambahan 3–30 karakter Username sudah dipakai',
     )

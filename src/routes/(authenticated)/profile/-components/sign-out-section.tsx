@@ -34,18 +34,18 @@ export function SignOutSection({ online }: { online: boolean }) {
   }
 
   return (
-    <section className="flex flex-col gap-3 border-t border-slate-200 pt-6">
-      <h2 className="text-sm font-semibold text-slate-500">Sesi</h2>
+    <section className="flex flex-col gap-3 border-t border-line pt-6">
+      <h2 className="text-sm font-medium text-ink-muted">Sesi</h2>
       <Button
         disabled={!online}
         fullWidth
-        variant="secondary"
+        variant="outline"
         onClick={() => setOpen(true)}
       >
         Keluar
       </Button>
       {online ? null : (
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-ink-muted">
           Keluar butuh internet agar sesi di server ikut diakhiri.
         </p>
       )}

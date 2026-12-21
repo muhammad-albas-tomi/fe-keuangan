@@ -1,5 +1,59 @@
 @import 'tailwindcss';
 
+/*
+ * Token tema "Batas Harian": hijau hutan tua + krem-hijau + aksen lime/orange.
+ * Pakai nama semantik di komponen (bg-canvas, text-ink, bg-brand, ...), jangan
+ * warna mentah Tailwind (slate/teal/red/...). Tailwind 4 membuat utilitas dari
+ * `--color-*`, `--radius-*`, `--shadow-*`, dan `--font-*`.
+ */
+@theme {
+  /* Font: tanpa CDN pihak ketiga. Angka besar memakai bobot `font-light`. */
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
+
+  /* Permukaan */
+  --color-canvas: #f6f9ee; /* latar layar */
+  --color-surface: #ffffff; /* kartu, sheet, input */
+  --color-surface-muted: #e9f0de; /* trek segmented, skeleton, baris disorot */
+
+  /* Teks dan garis */
+  --color-ink: #14230f;
+  --color-ink-muted: #5b6b56; /* kontras ≥ 4.9:1 di atas surface/canvas/surface-muted */
+  --color-line: #dce7d0; /* pemisah tipis */
+  --color-line-strong: #7d9370; /* tepi input dan tombol outline (≥ 3:1 di atas surface/canvas) */
+
+  /* Merek: hijau hutan tua. `brand-ink` = teks/ikon di atasnya (9.6:1). */
+  --color-brand: #1c4a18;
+  --color-brand-hover: #143611;
+  --color-brand-ink: #f6f9ee;
+
+  /* Aksen lime: tombol sekunder, penanda aktif, chip. */
+  --color-accent: #d8f25c;
+  --color-accent-hover: #cbe94a;
+  --color-accent-soft: #eaf6b8;
+  --color-accent-ink: #14230f;
+
+  /* Orange: data/grafik dan peringatan. `warn` untuk isi/dekorasi, bukan teks. */
+  --color-warn: #f26a21;
+  --color-warn-soft: #fdeadb;
+  --color-warn-ink: #8f3a0b; /* teks di atas warn-soft (6.5:1) */
+
+  /* Bahaya / status buruk: pink lembut + merah tua. */
+  --color-danger: #b42318;
+  --color-danger-hover: #8f1c12;
+  --color-danger-soft: #fbe3e4;
+  --color-danger-ink: #ffffff;
+
+  /* Bentuk */
+  --radius-control: 1rem; /* input, kotak pilihan */
+  --radius-card: 1.5rem; /* kartu */
+  --radius-sheet: 1.75rem; /* bottom sheet / dialog */
+
+  /* Bayangan sangat halus, tidak berlapis. */
+  --shadow-card: 0 1px 2px 0 rgb(20 35 15 / 0.06);
+}
+
 * {
   box-sizing: border-box;
 }
@@ -12,4 +66,19 @@ body,
 
 body {
   margin: 0;
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

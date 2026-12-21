@@ -91,7 +91,7 @@ export function CategoryFormSheet({
       dismissible={!pending}
       footer={
         <>
-          <Button disabled={pending} variant="secondary" onClick={onClose}>
+          <Button disabled={pending} variant="outline" onClick={onClose}>
             Batal
           </Button>
           <Button
@@ -130,7 +130,7 @@ export function CategoryFormSheet({
             value={kind}
             onChange={setKind}
           />
-          <p className="text-xs text-slate-500">{KIND_HELP[kind]}</p>
+          <p className="text-xs text-ink-muted">{KIND_HELP[kind]}</p>
         </div>
         <RupiahInput
           error={errors.monthlyLimit}
@@ -141,15 +141,14 @@ export function CategoryFormSheet({
           onValueChange={setMonthlyLimit}
         />
         {errors.form ? (
-          <p className="text-sm text-red-600" role="alert">
+          <p className="text-sm text-danger" role="alert">
             {errors.form}
           </p>
         ) : null}
       </form>
       {category ? (
-        <div className="flex flex-col gap-1 border-t border-slate-100 pt-3">
+        <div className="flex flex-col gap-1 border-t border-line pt-3">
           <Button
-            className="-ml-3 self-start"
             disabled={save.isPending}
             loading={archive.isPending}
             variant="ghost"
@@ -157,7 +156,7 @@ export function CategoryFormSheet({
           >
             {archived ? 'Buka arsip' : 'Arsipkan kategori'}
           </Button>
-          <p className="text-xs text-slate-500">
+          <p className="text-center text-xs text-ink-muted">
             Kategori yang diarsipkan disembunyikan dari daftar dan bisa dibuka
             lagi kapan saja.
           </p>

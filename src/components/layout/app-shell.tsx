@@ -8,23 +8,24 @@ import { BottomNav } from './bottom-nav'
 import { NAV_ITEMS } from './nav-items'
 
 // Kerangka layar terproteksi: satu kolom mobile-first (max-w-md) yang
-// menghormati safe-area inset perangkat berponi/home indicator.
+// menghormati safe-area inset perangkat berponi/home indicator. Di layar
+// lebar, kolom krem berdiri di atas latar hijau tua.
 export function AppShell() {
   useEffect(() => {
     void requestPersistentStorage()
   }, [])
 
   return (
-    <div className="min-h-dvh bg-slate-100 text-slate-900">
+    <div className="min-h-dvh bg-brand text-ink">
       <div
-        className="mx-auto flex min-h-dvh w-full max-w-md flex-col bg-white pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]"
+        className="mx-auto flex min-h-dvh w-full max-w-md flex-col bg-canvas pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]"
         data-testid="app-shell"
       >
         <OfflineBanner />
-        <main className="flex flex-1 flex-col px-4 py-6">
+        <main className="flex flex-1 flex-col px-5 py-6">
           <Outlet />
         </main>
-        <div className="sticky bottom-0 bg-white pb-[env(safe-area-inset-bottom)]">
+        <div className="sticky bottom-0 bg-surface pb-[env(safe-area-inset-bottom)]">
           <BottomNav items={NAV_ITEMS} />
         </div>
       </div>

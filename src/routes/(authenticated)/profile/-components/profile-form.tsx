@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 
-import { Button, Select, TextField } from '#/components/ui'
+import { Button, Select, StatusBadge, TextField } from '#/components/ui'
 import { updateSessionUser } from '#/lib/auth'
 import { ApiError } from '#/lib/errors/api-error'
 import { profileQueryKey, updateProfile } from '#/lib/profile/api'
@@ -113,10 +113,7 @@ export function ProfileForm({
         aria-labelledby="profile-account"
         className="flex flex-col gap-4"
       >
-        <h2
-          className="text-sm font-semibold text-slate-500"
-          id="profile-account"
-        >
+        <h2 className="text-sm font-medium text-ink-muted" id="profile-account">
           Akun
         </h2>
         <TextField
@@ -153,10 +150,10 @@ export function ProfileForm({
 
       <section
         aria-labelledby="profile-preferences"
-        className="flex flex-col gap-4 border-t border-slate-200 pt-6"
+        className="flex flex-col gap-4 border-t border-line pt-6"
       >
         <h2
-          className="text-sm font-semibold text-slate-500"
+          className="text-sm font-medium text-ink-muted"
           id="profile-preferences"
         >
           Preferensi
@@ -182,13 +179,13 @@ export function ProfileForm({
       </section>
 
       {general ? (
-        <p className="text-sm text-red-600" role="alert">
+        <p className="text-sm text-danger" role="alert">
           {general}
         </p>
       ) : null}
       {saved ? (
-        <p className="text-sm text-teal-800" role="status">
-          Perubahan disimpan.
+        <p role="status">
+          <StatusBadge tone="good">Perubahan disimpan.</StatusBadge>
         </p>
       ) : null}
 

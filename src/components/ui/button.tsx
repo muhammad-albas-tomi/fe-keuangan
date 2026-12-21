@@ -2,7 +2,8 @@ import type { ComponentProps } from 'react'
 
 import { cx, focusRing } from './cx'
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger'
+export type ButtonVariant =
+  'primary' | 'secondary' | 'outline' | 'ghost' | 'danger'
 
 export interface ButtonProps extends ComponentProps<'button'> {
   variant?: ButtonVariant
@@ -13,12 +14,15 @@ export interface ButtonProps extends ComponentProps<'button'> {
   loadingText?: string
 }
 
+// primary: hijau tua; secondary: lime; outline: tepi tipis untuk aksi
+// netral (batal, keluar); ghost: tanpa latar; danger: aksi merusak.
 const VARIANT_CLASS: Record<ButtonVariant, string> = {
-  primary: 'bg-teal-700 text-white hover:bg-teal-800',
-  secondary:
-    'border border-slate-300 bg-white text-slate-900 hover:bg-slate-50',
-  ghost: 'bg-transparent text-teal-800 hover:bg-teal-50',
-  danger: 'bg-red-600 text-white hover:bg-red-700',
+  primary: 'bg-brand text-brand-ink hover:bg-brand-hover',
+  secondary: 'bg-accent text-accent-ink hover:bg-accent-hover',
+  outline:
+    'border border-line-strong bg-transparent text-ink hover:bg-surface-muted',
+  ghost: 'bg-transparent text-brand hover:bg-surface-muted',
+  danger: 'bg-danger text-danger-ink hover:bg-danger-hover',
 }
 
 export function Button({
@@ -37,7 +41,7 @@ export function Button({
       {...props}
       aria-busy={loading || undefined}
       className={cx(
-        'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+        'inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-6 text-base font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
         focusRing,
         VARIANT_CLASS[variant],
         fullWidth && 'w-full',

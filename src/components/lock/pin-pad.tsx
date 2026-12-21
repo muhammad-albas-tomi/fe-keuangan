@@ -22,16 +22,16 @@ export interface PinPadProps {
 const DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const
 
 const KEY_BASE_CLASS = cx(
-  'flex h-16 touch-manipulation items-center justify-center rounded-lg text-2xl font-medium text-slate-900 tabular-nums select-none disabled:cursor-not-allowed disabled:opacity-50',
+  'mx-auto flex size-16 touch-manipulation items-center justify-center rounded-full text-3xl font-light text-ink tabular-nums transition-colors select-none disabled:cursor-not-allowed disabled:opacity-50',
   focusRing,
 )
 const DIGIT_KEY_CLASS = cx(
   KEY_BASE_CLASS,
-  'bg-slate-100 hover:bg-slate-200 active:bg-slate-300',
+  'bg-surface shadow-card hover:bg-accent-soft active:bg-accent',
 )
 const ACTION_KEY_CLASS = cx(
   KEY_BASE_CLASS,
-  'hover:bg-slate-100 active:bg-slate-200',
+  'hover:bg-surface-muted active:bg-accent',
 )
 
 function isEditable(target: EventTarget | null) {
@@ -122,11 +122,11 @@ export function PinPad({
       aria-busy={disabled || undefined}
       aria-describedby={showError ? errorId : undefined}
       aria-labelledby={labelId}
-      className="mx-auto flex w-full max-w-xs flex-col items-center gap-4"
+      className="mx-auto flex w-full max-w-xs flex-col items-center gap-5"
       role="group"
     >
       <p
-        className="text-center text-lg font-semibold text-slate-900"
+        className="text-center text-xl font-normal tracking-tight text-ink"
         id={labelId}
       >
         {label}
@@ -141,12 +141,12 @@ export function PinPad({
           <span
             aria-hidden="true"
             className={cx(
-              'size-3.5 rounded-full border-2',
+              'size-3.5 rounded-full border-2 transition-colors',
               index < digits.length
-                ? 'border-teal-700 bg-teal-700'
+                ? 'border-brand bg-brand'
                 : showError
-                  ? 'border-red-600'
-                  : 'border-slate-400',
+                  ? 'border-danger'
+                  : 'border-line-strong',
             )}
             key={index}
           />
@@ -155,13 +155,13 @@ export function PinPad({
 
       <div className="min-h-10 text-center">
         {showError ? (
-          <p className="text-sm text-red-600" id={errorId} role="alert">
+          <p className="text-sm text-danger" id={errorId} role="alert">
             {error}
           </p>
         ) : null}
       </div>
 
-      <div className="grid w-full grid-cols-3 gap-2">
+      <div className="grid w-full grid-cols-3 gap-y-3">
         {DIGITS.map((digit) => (
           <button
             className={DIGIT_KEY_CLASS}

@@ -2,7 +2,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
 
 import { Button, EmptyState } from '#/components/ui'
-import { focusRing } from '#/components/ui/cx'
+import { focusRing, noticeClass, pageTitleClass } from '#/components/ui/cx'
 import { mapCategoryError } from '#/lib/categories/errors'
 import { groupCategories } from '#/lib/categories/group'
 import { useCategories } from '#/lib/categories/queries'
@@ -32,7 +32,7 @@ function CategoriesPage() {
 
   if (isPending) {
     return (
-      <p className="py-10 text-center text-sm text-slate-500" role="status">
+      <p className="py-10 text-center text-sm text-ink-muted" role="status">
         Memuat kategori…
       </p>
     )
@@ -51,16 +51,16 @@ function CategoriesPage() {
   const groups = groupCategories(categories, showArchived)
 
   return (
-    <div className="flex flex-1 flex-col gap-5">
+    <div className="flex flex-1 flex-col gap-6">
       <header className="flex items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold">Kategori</h1>
+        <h1 className={pageTitleClass}>Kategori</h1>
         <Button disabled={readOnly} onClick={() => setEditor('new')}>
           Tambah
         </Button>
       </header>
 
       {readOnly ? (
-        <p className="text-sm text-amber-800" role="status">
+        <p className={noticeClass} role="status">
           Mode baca-saja. Kategori baru atau perubahan bisa disimpan setelah
           kembali online.
         </p>
@@ -78,10 +78,10 @@ function CategoriesPage() {
         />
       ) : (
         <>
-          <label className="flex min-h-11 items-center gap-3 text-sm text-slate-700">
+          <label className="flex min-h-11 items-center gap-3 text-sm text-ink">
             <input
               checked={showArchived}
-              className={`size-5 accent-teal-700 ${focusRing}`}
+              className={`size-5 accent-brand ${focusRing}`}
               type="checkbox"
               onChange={(event) => setShowArchived(event.target.checked)}
             />

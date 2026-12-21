@@ -49,12 +49,12 @@ export function DataTableUI<T extends EntityType>({
 
   return (
     <table className="w-full text-left text-sm">
-      <thead className="bg-gray-50">
+      <thead className="bg-canvas">
         {table.getHeaderGroups().map((headerGroup) => (
           <tr key={headerGroup.id}>
             {headerGroup.headers.map((header) => (
               <th
-                className="px-4 py-3 font-medium text-gray-600"
+                className="px-4 py-3 font-medium text-ink-muted"
                 key={header.id}
                 scope="col"
               >
@@ -78,7 +78,7 @@ export function DataTableUI<T extends EntityType>({
         ) : table.getRowModel().rows.length === 0 ? (
           <tr>
             <td
-              className="px-4 py-8 text-center text-gray-500"
+              className="px-4 py-8 text-center text-ink-muted"
               colSpan={tableColumns.length}
             >
               {messages?.empty ?? 'Tidak ada data ditemukan.'}
@@ -86,10 +86,7 @@ export function DataTableUI<T extends EntityType>({
           </tr>
         ) : (
           table.getRowModel().rows.map((row) => (
-            <tr
-              className="border-t border-gray-100 hover:bg-gray-50"
-              key={row.id}
-            >
+            <tr className="border-t border-line hover:bg-canvas" key={row.id}>
               {row.getVisibleCells().map((cell) => (
                 <td className="px-4 py-3" key={cell.id}>
                   {flexRender(cell.column.columnDef.cell, cell.getContext())}

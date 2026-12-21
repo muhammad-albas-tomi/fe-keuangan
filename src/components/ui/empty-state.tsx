@@ -25,20 +25,23 @@ export function EmptyState({
   return (
     <section
       aria-labelledby={titleId}
-      className="flex flex-1 flex-col items-center justify-center gap-2 px-4 py-10 text-center"
+      className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-12 text-center"
     >
       {icon ? (
-        <div aria-hidden="true" className="text-4xl text-slate-400">
+        <div aria-hidden="true" className="text-4xl text-ink-muted">
           {icon}
         </div>
       ) : null}
-      <Heading className="text-lg font-semibold text-slate-900" id={titleId}>
+      <Heading
+        className="text-xl font-normal tracking-tight text-ink"
+        id={titleId}
+      >
         {title}
       </Heading>
       {description ? (
-        <p className="max-w-xs text-sm text-slate-600">{description}</p>
+        <p className="max-w-xs text-sm text-ink-muted">{description}</p>
       ) : null}
-      {action ? <div className="mt-2">{action}</div> : null}
+      {action ? <div className="mt-3">{action}</div> : null}
     </section>
   )
 }

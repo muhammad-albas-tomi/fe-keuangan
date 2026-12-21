@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 
-import { Button, ListItem } from '#/components/ui'
+import { Button, ListGroup, ListItem, StatusBadge } from '#/components/ui'
+import { pageTitleClass } from '#/components/ui/cx'
 import { getPinStatus, isPinSupported } from '#/lib/lock/pin'
 import type { PinStatus } from '#/lib/lock/pin'
 
@@ -67,37 +68,37 @@ export function SecurityPage() {
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold">Keamanan</h1>
-        <p className="text-sm text-slate-600">
+        <h1 className={pageTitleClass}>Keamanan</h1>
+        <p className="text-sm text-ink-muted">
           Kunci aplikasi di perangkat ini dengan PIN.
         </p>
       </header>
 
       {!supported ? (
-        <p className="text-sm text-red-600" role="alert">
+        <p className="text-sm text-danger" role="alert">
           Peramban ini tidak bisa menyimpan PIN dengan aman. Buka aplikasi lewat
           alamat HTTPS.
         </p>
       ) : load.state === 'loading' ? (
-        <p className="text-sm text-slate-500" role="status">
+        <p className="text-sm text-ink-muted" role="status">
           Memuat…
         </p>
       ) : load.state === 'error' ? (
         <div className="flex flex-col items-start gap-2">
-          <p className="text-sm text-red-600" role="alert">
+          <p className="text-sm text-danger" role="alert">
             Pengaturan PIN gagal dibaca dari perangkat.
           </p>
-          <Button variant="secondary" onClick={retry}>
+          <Button variant="outline" onClick={retry}>
             Coba lagi
           </Button>
         </div>
       ) : !load.status.configured ? (
         <section aria-labelledby="pin-heading" className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">
-            <h2 className="text-base font-semibold" id="pin-heading">
+            <h2 className="text-lg font-normal tracking-tight" id="pin-heading">
               Buat PIN
             </h2>
-            <p className="text-sm text-slate-600">
+            <p className="text-sm text-ink-muted">
               Aplikasi terkunci setelah 60 detik tidak dipakai atau saat kembali
               dari latar belakang. PIN hanya tersimpan di perangkat ini, tidak
               dikirim ke server.
@@ -107,7 +108,7 @@ export function SecurityPage() {
         </section>
       ) : changing ? (
         <section aria-labelledby="pin-heading" className="flex flex-col gap-4">
-          <h2 className="text-base font-semibold" id="pin-heading">
+          <h2 className="text-lg font-normal tracking-tight" id="pin-heading">
             Ubah PIN
           </h2>
           <PinFlow
@@ -118,21 +119,21 @@ export function SecurityPage() {
         </section>
       ) : (
         <section aria-labelledby="pin-heading" className="flex flex-col gap-2">
-          <h2 className="text-base font-semibold" id="pin-heading">
+          <h2 className="text-lg font-normal tracking-tight" id="pin-heading">
             PIN aplikasi
           </h2>
           {notice ? (
-            <p className="text-sm text-teal-800" role="status">
-              {NOTICE_TEXT[notice]}
+            <p role="status">
+              <StatusBadge tone="good">{NOTICE_TEXT[notice]}</StatusBadge>
             </p>
           ) : null}
           {load.status.locked ? (
-            <p className="text-sm text-red-600" role="alert">
+            <p className="text-sm text-danger" role="alert">
               PIN salah terlalu sering. Keluar lalu masuk lagi untuk memakai
               PIN.
             </p>
           ) : null}
-          <ul className="-mx-4 border-y border-slate-100">
+          <ListGroup>
             <ListItem
               disabled={load.status.locked}
               subtitle="PIN 6 digit aktif di perangkat ini"
@@ -143,7 +144,7 @@ export function SecurityPage() {
                 setChanging(true)
               }}
             />
-          </ul>
+          </ListGroup>
         </section>
       )}
     </div>
@@ -154,7 +155,7 @@ function ChevronIcon() {
   return (
     <svg
       aria-hidden="true"
-      className="size-5 text-slate-400"
+      className="size-5 text-ink-muted"
       fill="none"
       stroke="currentColor"
       strokeLinecap="round"

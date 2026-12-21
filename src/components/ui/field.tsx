@@ -22,9 +22,9 @@ export interface FieldControlProps {
 /** Kelas dasar kotak isian; `invalid` mengganti warna bingkai. */
 export function controlClass(invalid: boolean, className?: string) {
   return cx(
-    'min-h-11 w-full rounded-lg border bg-white px-3 text-base text-slate-900 disabled:bg-slate-100 disabled:text-slate-500',
+    'min-h-12 w-full rounded-control border bg-surface px-4 text-base text-ink placeholder:text-ink-muted [&:is(input):read-only]:bg-surface-muted disabled:bg-surface-muted disabled:text-ink-muted',
     focusRing,
-    invalid ? 'border-red-600' : 'border-slate-300',
+    invalid ? 'border-danger' : 'border-line-strong',
     className,
   )
 }
@@ -60,8 +60,8 @@ export function FieldShell({
       .join(' ') || undefined
 
   return (
-    <div className="flex flex-col gap-1">
-      <label className="text-sm font-medium text-slate-700" htmlFor={controlId}>
+    <div className="flex flex-col gap-1.5">
+      <label className="text-sm font-medium text-ink" htmlFor={controlId}>
         {label}
       </label>
       {children({
@@ -70,12 +70,12 @@ export function FieldShell({
         'aria-invalid': hasError ? true : undefined,
       })}
       {hint ? (
-        <p className="text-xs text-slate-500" id={hintId}>
+        <p className="text-xs text-ink-muted" id={hintId}>
           {hint}
         </p>
       ) : null}
       {hasError ? (
-        <p className="text-xs text-red-600" id={errorId} role="alert">
+        <p className="text-sm text-danger" id={errorId} role="alert">
           {error}
         </p>
       ) : null}

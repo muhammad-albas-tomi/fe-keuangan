@@ -128,8 +128,8 @@ PIN 6 digit mengunci aplikasi di satu perangkat. Seluruhnya lokal: tidak ada end
 
 - Manifest dibangkitkan plugin menjadi `/manifest.webmanifest`, dan `<link rel="manifest">` disuntikkan otomatis ke `index.html`.
   - `name`/`short_name` "Batas Harian" (A-9), `lang: 'id'`, `display: 'standalone'`, `orientation: 'portrait'`, `start_url`/`scope`/`id` = `/`.
-  - `theme_color` `#0f766e` dan `background_color` `#ffffff`. ⚠ Sementara, karena belum ada Figma (T-4). Warna tema juga tertulis di `<meta name="theme-color">` di `index.html`. Jika diubah, ubah keduanya.
-- **Ikon (⚠ placeholder sementara, dibuat dengan skrip, ganti setelah ada desain):**
+  - `theme_color` `#1c4a18` (= token `brand`) dan `background_color` `#f6f9ee` (= token `canvas`). Warna tema juga tertulis di `<meta name="theme-color">` di `index.html` dan `THEME_COLOR` di `vite.config.ts`. Jika token berubah, ubah ketiganya.
+- **Ikon (tiga batang lime di atas hijau tua `#1c4a18`, dirender dari SVG ke PNG; ulangi bila warna merek berubah):**
   - `public/icons/icon-192.png`, `icon-512.png` (`purpose: any`, sudut membulat)
   - `public/icons/icon-maskable-512.png` (`purpose: maskable`, latar penuh, glyph di zona aman 80%)
   - `public/apple-touch-icon-180x180.png` (latar penuh tanpa transparansi, untuk iOS)
@@ -226,13 +226,13 @@ PIN 6 digit mengunci aplikasi di satu perangkat. Seluruhnya lokal: tidak ada end
 ### 7.1 Komponen UI dasar (`src/components/ui`)
 
 - Boilerplate tidak punya primitif form/dialog (hanya `components/core/data-table` untuk tabel admin), jadi semua komponen dibuat baru. Impor dari barrel: `import { Button, RupiahInput } from '#/components/ui'`. **Fitur wajib memakai komponen ini**, bukan `<input>`/`<button>` mentah dengan kelas Tailwind sendiri.
-- Tanpa dependensi baru: Tailwind 4, React 19 (`ref` sebagai prop), `createPortal`. Warna primer `teal-700`, sama dengan `theme_color` (⚠ sementara, T-4). Cincin fokus keyboard seragam (`focusRing` di `cx.ts`); target sentuh minimal 44 px (`min-h-11`).
+- Tanpa dependensi baru: Tailwind 4, React 19 (`ref` sebagai prop), `createPortal`. Warna dan bentuk memakai token tema (§7.3), bukan warna mentah Tailwind. Cincin fokus keyboard seragam (`focusRing` di `cx.ts`); target sentuh minimal 44 px (tombol dan input `min-h-12`).
 - **Kontrol isian berlabel** (`TextField`, `Select`, `RupiahInput`) memakai `FieldShell` (`field.tsx`):
   - `label` wajib, dirender sebagai `<label htmlFor>`. `id` otomatis dari `useId()` bila tidak diberikan.
   - `hint` dan `error` ditautkan lewat `aria-describedby` (digabung dengan `aria-describedby` milik pemanggil). `error` juga menyetel `aria-invalid` dan tampil dengan `role="alert"`.
   - Error server per field (`attr` di `ApiError`) cukup diteruskan ke prop `error`.
 - **`Select`** memakai `<select>` native (picker OS ramah sentuh). `placeholder` menambah opsi `value=""` yang terkunci bila `required`.
-- **`Button`**: varian `primary | secondary | ghost | danger`. Default `type="button"`; tombol kirim form wajib `type="submit"`. `loading` mengunci tombol, menyetel `aria-busy`, dan memakai `loadingText` bila ada.
+- **`Button`**: pill penuh, varian `primary` (hijau tua) `| secondary` (lime) `| outline` (tepi tipis, untuk batal/keluar) `| ghost | danger`. Default `type="button"`; tombol kirim form wajib `type="submit"`. `loading` mengunci tombol, menyetel `aria-busy`, dan memakai `loadingText` bila ada.
 - **`Dialog` / `Sheet`** (`dialog.tsx`): modal buatan sendiri (`role="dialog"`, `aria-modal`, `aria-labelledby` dari `title` wajib), tidak memakai `<dialog>` native karena jsdom belum mendukung `showModal`. `Sheet` = `Dialog` yang menempel di bawah layar.
   - Fokus awal: elemen ber-`autoFocus` → kontrol pertama di konten → panel.
   - Tab/Shift+Tab berputar di dalam dialog. Escape, tombol "Tutup", dan ketukan latar memanggil `onClose`, kecuali `dismissible={false}` (mis. selama penyimpanan).
@@ -240,7 +240,7 @@ PIN 6 digit mengunci aplikasi di satu perangkat. Seluruhnya lokal: tidak ada end
   - Dialog bertumpuk (mis. `ConfirmDialog` di dalam `Sheet`) aman: Escape hanya menutup yang teratas.
   - Komponen terkendali: pemanggil memegang state `open`. Saat tertutup tidak ada yang dirender, jadi state form di dalamnya direset setiap kali dibuka.
 - **`ConfirmDialog`**: `role="alertdialog"`, fokus awal di tombol **batal** agar Enter tidak langsung menjalankan aksi merusak. `destructive` membuat tombol konfirmasi merah. `pending` mengunci kedua tombol dan menonaktifkan Escape/latar.
-- **`ListItem`** merender `<li>` (bungkus dengan `<ul>`). Dengan `onClick`, baris menjadi `<button>` penuh yang bisa difokus. `leading`, `title`, `subtitle`, dan `trailing` (mis. saldo) ikut menjadi nama aksesibel tombol.
+- **`ListItem`** merender `<li>`; bungkus dengan `ListGroup` (kartu putih membulat, baris dipisah garis tipis). Dengan `onClick`, baris menjadi `<button>` penuh yang bisa difokus. `leading`, `title`, `subtitle`, dan `trailing` (mis. saldo) ikut menjadi nama aksesibel tombol.
 - **`EmptyState`**: `<section>` berlabel judul (role `region`), `headingLevel` 2/3, ikon `aria-hidden`, slot `action`.
 - **`SegmentedControl<T>`**: `role="radiogroup"` dari `<input type="radio">` native. Tab masuk satu kali ke opsi terpilih, lalu panah memindah pilihan. `hideLabel` menyembunyikan label secara visual saja.
 
@@ -259,3 +259,14 @@ PIN 6 digit mengunci aplikasi di satu perangkat. Seluruhnya lokal: tidak ada end
   - Ketikan yang ditolak tidak mengubah nilai. Isian dan kursor kembali ke kondisi sebelumnya, dan `onReject(reason)` dipanggil bila diberikan, untuk menampilkan pesan.
   - Batas bawah (mis. `@Min(1)` untuk transaksi, `@Min(0)` untuk saldo awal) divalidasi di form pemanggil, bukan di komponen.
   - Papan angka dan pintasan 5rb/10rb (F05) menyusul di S2.
+
+### 7.3 Tema dan token (`src/styles.css`)
+
+- Token didefinisikan sekali di blok `@theme` (Tailwind 4) dan dipakai lewat nama semantik: `bg-canvas`, `bg-surface`, `text-ink`, `text-ink-muted`, `border-line`, `bg-brand`/`text-brand-ink`, `bg-accent`/`text-accent-ink`, `bg-danger`, dst. **Jangan memakai warna mentah Tailwind** (`slate`, `teal`, `red`, ...) maupun hex di komponen.
+- Palet: hijau hutan tua (`brand` `#1c4a18`, tombol utama, ikon aktif, latar luar di layar lebar), krem-hijau (`canvas` `#f6f9ee`, latar layar) dengan kartu putih (`surface`), lime (`accent` `#d8f25c`, tombol sekunder, penanda aktif), orange (`warn` `#f26a21`, data/grafik; teks peringatan memakai `warn-ink`), merah (`danger`, `danger-soft` untuk status buruk).
+- Kontras terukur (WCAG AA): `brand-ink` di atas `brand` 9.6:1, `accent-ink` di atas `accent` 13:1, `ink-muted` ≥ 4.9:1 di atas `canvas`/`surface`/`surface-muted`, `danger` di atas `surface` 6.6:1, tepi input `line-strong` ≥ 3:1. `warn` (orange) bukan warna teks.
+- Bentuk: `rounded-control` (input, 16 px), `rounded-card` (kartu, 24 px), `rounded-sheet` (sheet/dialog, 28 px), tombol dan segmented control `rounded-full`. Bayangan hanya `shadow-card` (sangat halus). Tanpa gradasi, glassmorphism, atau kartu di dalam kartu.
+- Tipografi: tumpukan font sistem (`--font-sans`, tanpa CDN). Judul layar `pageTitleClass`, angka besar memakai `BigNumber` (`font-light`).
+- Kelas bersama di `src/components/ui/cx.ts`: `focusRing`, `cardClass`, `pageTitleClass`, `noticeClass` (kotak informasi/peringatan nonkritis).
+- Komponen presentasi tambahan: `BigNumber` (label + angka besar + satuan + keterangan; dipakai total saldo di Akun), `StatusBadge` (pill `neutral | good | bad`; dipakai "Diarsipkan", "Perubahan disimpan", notifikasi PIN), `ListGroup` (pembungkus daftar). `BottomNav` memakai ikon garis (`nav-icons.tsx`) lewat `NavItem.icon`; penanda aktif berupa pill lime di balik ikon.
+- `prefers-reduced-motion: reduce` mematikan transisi/animasi secara global di `styles.css`.

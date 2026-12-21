@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import { cx, focusRing } from './cx'
+import { cardClass, cx } from './cx'
 
 export interface ListItemProps {
   title: ReactNode
@@ -15,7 +15,23 @@ export interface ListItemProps {
   className?: string
 }
 
-/** Satu baris daftar (`<li>`). Bungkus dengan `<ul>`. */
+/**
+ * Pembungkus daftar: kartu putih membulat yang memotong isinya, baris
+ * dipisah garis tipis. Isi dengan `ListItem`.
+ */
+export function ListGroup({
+  className,
+  children,
+}: {
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <ul className={cx(cardClass, 'overflow-hidden', className)}>{children}</ul>
+  )
+}
+
+/** Satu baris daftar (`<li>`). Bungkus dengan `ListGroup`. */
 export function ListItem({
   title,
   subtitle,
@@ -28,34 +44,34 @@ export function ListItem({
   const content = (
     <>
       {leading ? (
-        <span className="flex shrink-0 items-center text-slate-500">
+        <span className="flex shrink-0 items-center text-ink-muted">
           {leading}
         </span>
       ) : null}
       <span className="flex min-w-0 flex-1 flex-col text-left">
-        <span className="truncate font-medium text-slate-900">{title}</span>
+        <span className="truncate text-base font-medium text-ink">{title}</span>
         {subtitle ? (
-          <span className="truncate text-sm text-slate-500">{subtitle}</span>
+          <span className="truncate text-sm text-ink-muted">{subtitle}</span>
         ) : null}
       </span>
       {trailing ? (
-        <span className="shrink-0 text-right text-sm text-slate-700 tabular-nums">
+        <span className="shrink-0 text-right text-sm text-ink tabular-nums">
           {trailing}
         </span>
       ) : null}
     </>
   )
 
-  const rowClass = 'flex min-h-14 w-full items-center gap-3 px-4 py-2'
+  const rowClass = 'flex min-h-16 w-full items-center gap-3 px-5 py-3'
 
   return (
-    <li className={cx('border-b border-slate-100 last:border-b-0', className)}>
+    <li className={cx('border-b border-line last:border-b-0', className)}>
       {onClick ? (
+        // Cincin fokus ke dalam: kartu pembungkus memotong apa pun di luarnya.
         <button
           className={cx(
             rowClass,
-            'hover:bg-slate-50 disabled:opacity-50',
-            focusRing,
+            'hover:bg-canvas focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand disabled:opacity-50',
           )}
           disabled={disabled}
           type="button"

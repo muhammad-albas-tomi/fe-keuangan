@@ -21,7 +21,7 @@ export function PwaUpdatePrompt() {
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-md px-4 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
       <div
-        className="pointer-events-auto flex items-center gap-3 rounded-lg bg-slate-900 px-4 py-3 text-sm text-white shadow-lg"
+        className="pointer-events-auto flex items-center gap-3 rounded-card bg-brand px-5 py-3 text-sm text-brand-ink shadow-card"
         role="alert"
       >
         <p className="flex-1">
@@ -31,14 +31,18 @@ export function PwaUpdatePrompt() {
         </p>
         {needRefresh && (
           <button
-            className="font-semibold text-teal-300"
+            className="min-h-11 px-1 font-semibold text-accent"
             onClick={() => void updateServiceWorker(true)}
             type="button"
           >
             Muat ulang
           </button>
         )}
-        <button className="text-slate-300" onClick={close} type="button">
+        <button
+          className="min-h-11 px-1 text-brand-ink/80"
+          onClick={close}
+          type="button"
+        >
           {needRefresh ? 'Nanti' : 'Tutup'}
         </button>
       </div>

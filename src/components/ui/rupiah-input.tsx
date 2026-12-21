@@ -118,7 +118,7 @@ export function RupiahInput({
         <div className="relative">
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-base text-slate-500"
+            className="pointer-events-none absolute inset-y-0 left-4 flex items-center text-base text-ink-muted"
           >
             Rp
           </span>
@@ -128,7 +128,7 @@ export function RupiahInput({
             {...control}
             className={controlClass(
               control['aria-invalid'] === true,
-              cx('pl-10 tabular-nums', className),
+              cx('pl-11 tabular-nums', className),
             )}
             inputMode="numeric"
             ref={inputRef}

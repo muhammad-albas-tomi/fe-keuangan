@@ -380,7 +380,7 @@ describe('routes/(authenticated)/profile', () => {
       )
       expect(
         within(dialog).getByRole('button', { name: 'Hapus akun permanen' }),
-      ).toHaveClass('bg-red-600')
+      ).toHaveClass('bg-danger')
     })
 
     it('sandi kosong: error di field, tidak memanggil API', async () => {

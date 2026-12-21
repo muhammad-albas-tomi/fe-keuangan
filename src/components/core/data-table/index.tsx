@@ -77,9 +77,9 @@ export function DataTable<T extends EntityType>({
 
         {withSearch && <DataTableSearch {...searchProps} />}
       </div>
-      <div className="flex flex-col rounded-[20px] bg-[#EFEFF0] gap-4 p-1">
+      <div className="flex flex-col rounded-[20px] bg-surface-muted gap-4 p-1">
         <div className="overflow-auto rounded-lg min-h-0">
-          <div className="rounded-lg bg-white">
+          <div className="rounded-lg bg-surface">
             <DataTableUI
               columns={columns}
               messages={messages}
@@ -92,7 +92,7 @@ export function DataTable<T extends EntityType>({
           className="flex flex-col px-4 py-2.5 items-center justify-between gap-4 shrink-0 min-h-14 sm:flex-row"
           {...bottomSectionProps}
         >
-          <div className="flex flex-wrap items-center justify-center gap-2 text-sm sm:justify-start text-gray-500">
+          <div className="flex flex-wrap items-center justify-center gap-2 text-sm sm:justify-start text-ink-muted">
             {withLimitation && <DataTableLimitation {...limitationProps} />}
 
             {withTotal && <DataTableTotal {...totalProps} />}

@@ -15,7 +15,7 @@ export function DataTableError() {
 
   return (
     <div
-      className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+      className="rounded-md border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger"
       role="alert"
     >
       Gagal Memuat Data — Terjadi kesalahan saat memuat data. Silakan coba lagi.

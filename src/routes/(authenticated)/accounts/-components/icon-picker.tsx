@@ -16,8 +16,8 @@ export function IconPicker({ value, onChange, disabled }: IconPickerProps) {
   const labelId = `${id}-label`
 
   return (
-    <div className="flex flex-col gap-1">
-      <span className="text-sm font-medium text-slate-700" id={labelId}>
+    <div className="flex flex-col gap-1.5">
+      <span className="text-sm font-medium text-ink" id={labelId}>
         Ikon
       </span>
       <div
@@ -28,9 +28,9 @@ export function IconPicker({ value, onChange, disabled }: IconPickerProps) {
         {ACCOUNT_ICONS.map((icon) => (
           <label
             className={cx(
-              'flex h-12 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition-colors hover:bg-slate-50',
-              'has-checked:border-teal-700 has-checked:bg-teal-50 has-checked:text-teal-800',
-              'has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-teal-700',
+              'flex h-12 cursor-pointer items-center justify-center rounded-control border border-line text-ink-muted transition-colors hover:bg-canvas',
+              'has-checked:border-brand has-checked:bg-accent has-checked:text-brand',
+              'has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand',
               'has-disabled:cursor-not-allowed has-disabled:opacity-50',
             )}
             key={icon.key}

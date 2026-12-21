@@ -27,7 +27,7 @@ describe('ConfirmDialog', () => {
       'Semua data akan dihapus permanen.',
     )
     expect(cancel).toHaveFocus()
-    expect(confirm).toHaveClass('bg-teal-700')
+    expect(confirm).toHaveClass('bg-brand')
 
     await user.tab()
     expect(confirm).toHaveFocus()
@@ -52,7 +52,7 @@ describe('ConfirmDialog', () => {
     )
 
     expect(screen.getByRole('button', { name: 'Hapus' })).toHaveClass(
-      'bg-red-600',
+      'bg-danger',
     )
     expect(screen.getByRole('button', { name: 'Jangan' })).toBeInTheDocument()
   })

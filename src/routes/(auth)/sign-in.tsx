@@ -2,6 +2,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
 
 import { Button, TextField } from '#/components/ui'
+import { noticeClass } from '#/components/ui/cx'
 import { NETWORK_ERROR_MESSAGE, loginAction } from '#/lib/auth'
 
 import { AuthLayout, AuthSwitchLink } from './-components/auth-layout'
@@ -84,10 +85,7 @@ function SignIn() {
       title="Masuk"
     >
       {notice ? (
-        <p
-          className="mb-6 border-l-2 border-amber-600 bg-amber-50 px-3 py-2 text-sm text-amber-900"
-          role="status"
-        >
+        <p className={`mb-6 ${noticeClass}`} role="status">
           {notice}
         </p>
       ) : null}
@@ -119,7 +117,7 @@ function SignIn() {
         />
 
         {error ? (
-          <p className="text-sm text-red-600" role="alert">
+          <p className="text-sm text-danger" role="alert">
             {error}
           </p>
         ) : null}

@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { useEffect } from 'react'
 
+import { noticeClass, pageTitleClass } from '#/components/ui/cx'
 import { useOnlineStatus } from '#/hooks/use-online-status'
 import { updateSessionUser } from '#/lib/auth'
 import { useAuth } from '#/lib/auth/context'
@@ -42,10 +43,10 @@ function ProfilePage() {
 
   return (
     <div className="flex flex-col gap-8">
-      <h1 className="text-xl font-semibold">Profil</h1>
+      <h1 className={pageTitleClass}>Profil</h1>
 
       {online ? null : (
-        <p className="text-sm text-amber-700" role="status">
+        <p className={noticeClass} role="status">
           Kamu sedang offline. Profil tampil dari data terakhir; mengubah
           profil, keluar, dan hapus akun butuh internet.
         </p>

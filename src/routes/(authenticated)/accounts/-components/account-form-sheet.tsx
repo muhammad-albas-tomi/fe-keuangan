@@ -9,6 +9,7 @@ import {
   Sheet,
   TextField,
 } from '#/components/ui'
+import { noticeClass } from '#/components/ui/cx'
 import { useOnlineStatus } from '#/hooks/use-online-status'
 import { ACCOUNT_TYPE_OPTIONS } from '#/lib/accounts/account-types'
 import {
@@ -165,18 +166,18 @@ export function AccountFormSheet({ account, onClose }: AccountFormSheetProps) {
           <IconPicker value={icon} onChange={setIconChoice} />
 
           {errors.form ? (
-            <p className="text-sm text-red-600" role="alert">
+            <p className="text-sm text-danger" role="alert">
               {errors.form}
             </p>
           ) : null}
           {online ? null : (
-            <p className="text-sm text-amber-900" role="status">
+            <p className={noticeClass} role="status">
               Butuh koneksi internet untuk menyimpan.
             </p>
           )}
 
-          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <Button disabled={pending} variant="secondary" onClick={onClose}>
+          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+            <Button disabled={pending} variant="outline" onClick={onClose}>
               Batal
             </Button>
             <Button
@@ -191,7 +192,7 @@ export function AccountFormSheet({ account, onClose }: AccountFormSheetProps) {
         </form>
 
         {account ? (
-          <div className="flex flex-col gap-1 border-t border-slate-100 pt-4">
+          <div className="flex flex-col gap-1 border-t border-line pt-4">
             <Button
               disabled={pending || !online}
               variant="ghost"
@@ -199,7 +200,7 @@ export function AccountFormSheet({ account, onClose }: AccountFormSheetProps) {
             >
               {isArchived ? 'Buka arsip' : 'Arsipkan akun'}
             </Button>
-            <p className="text-center text-xs text-slate-500">
+            <p className="text-center text-xs text-ink-muted">
               {isArchived
                 ? 'Akun diarsipkan: tidak dihitung di total saldo.'
                 : 'Akun yang diarsipkan disembunyikan dari daftar. Tidak ada yang dihapus.'}
