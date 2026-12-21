@@ -1,5 +1,6 @@
-// Katalog kode error §2.5 sprint1-breakdown, plus kode constraint
-// class-validator (§2.1, §2.4) yang dikirim BE sebagai `code` error validasi.
+// Katalog kode error §2.5 sprint1-breakdown dan §3.7 sprint2-breakdown, plus
+// kode constraint class-validator (§2.1, §2.4) yang dikirim BE sebagai `code`
+// error validasi.
 export const errorMessages = {
   invalidCredentials: 'Email/username atau kata sandi salah.',
   emailTaken: 'Email sudah terdaftar.',
@@ -15,6 +16,33 @@ export const errorMessages = {
   accountNameTaken: 'Nama akun/dompet sudah dipakai.',
   categoryNameTaken: 'Nama kategori sudah dipakai.',
   whitelistValidation: 'Ada isian yang tidak dikenali.',
+  // Sprint 2, umum (§3.7).
+  accountHasTransactions:
+    'Akun tidak bisa dihapus karena sudah punya transaksi. Arsipkan saja akun ini.',
+  budgetNotFound: 'Anggaran periode ini belum dibuat.',
+  incomeRequired: 'Isi pemasukan bulanan dulu.',
+  allocationExceedsFund:
+    'Jatah melebihi dana fleksibel. Kurangi jumlahnya atau lepas jatah lain.',
+  allocationInsufficient: 'Jatah kategori asal tidak cukup untuk dipindahkan.',
+  allocationSameCategory: 'Pilih dua kategori yang berbeda.',
+  categoryNotFlexible: 'Jatah hanya untuk kategori fleksibel.',
+  fixedItemCategoryInvalid: 'Kategori tagihan harus bertipe tetap.',
+  goalLimitReached:
+    'Target aktif sudah 3. Arsipkan atau hapus satu target dulu.',
+  goalUnrealistic:
+    'Target terlalu besar untuk pemasukan dan tagihan saat ini. Perkecil nominal atau perpanjang tenggat.',
+  deadlineInPast: 'Tenggat tidak boleh sebelum hari ini.',
+  savedAmountNotAllowed: 'Target batas belanja tidak punya jumlah tertabung.',
+  cursorInvalid: 'Penanda sinkron tidak valid. Muat ulang data.',
+  // Sprint 2, per operasi sinkron (§3.7).
+  idConflict: 'ID transaksi sudah dipakai.',
+  accountNotFound: 'Akun tidak ditemukan.',
+  categoryNotFound: 'Kategori tidak ditemukan.',
+  categoryRequired: 'Pilih kategori untuk pengeluaran.',
+  categoryNotAllowed: 'Jenis transaksi ini tidak memakai kategori.',
+  transferInvalid: 'Transfer butuh dua akun yang berbeda.',
+  adjustmentInvalid: 'Penyesuaian saldo tidak valid.',
+  occurredOnInFuture: 'Tanggal transaksi tidak boleh di masa depan.',
   isNotEmpty: 'Wajib diisi.',
   isString: 'Harus berupa teks.',
   isEmail: 'Format email tidak valid.',
@@ -28,6 +56,12 @@ export const errorMessages = {
   isIn: 'Pilihan tidak valid.',
   isBoolean: 'Harus bernilai ya atau tidak.',
   isTimeZone: 'Zona waktu tidak valid.',
+  isDateString: 'Tanggal tidak valid.',
+  isISO8601: 'Format waktu tidak valid.',
+  isUUID: 'ID tidak valid.',
+  isArray: 'Harus berupa daftar.',
+  arrayMinSize: 'Daftar terlalu pendek.',
+  arrayMaxSize: 'Daftar terlalu panjang.',
 } satisfies Record<string, string>
 
 export type ErrorCode = keyof typeof errorMessages

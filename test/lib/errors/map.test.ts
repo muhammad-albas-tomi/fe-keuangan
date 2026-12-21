@@ -1,6 +1,6 @@
 import { getMessageByCode, isErrorCode } from '#/lib/errors/map'
 
-// Katalog §2.5 sprint1-breakdown: setiap kode BE wajib punya pesan.
+// Katalog §2.5 sprint1-breakdown dan §3.7 sprint2-breakdown: setiap kode BE wajib punya pesan.
 const CONTRACT_CODES = [
   'invalidCredentials',
   'emailTaken',
@@ -24,6 +24,34 @@ const CONTRACT_CODES = [
   'isIn',
   'isTimeZone',
   'matches',
+  // Sprint 2 (§3.7).
+  'accountHasTransactions',
+  'budgetNotFound',
+  'incomeRequired',
+  'allocationExceedsFund',
+  'allocationInsufficient',
+  'allocationSameCategory',
+  'categoryNotFlexible',
+  'fixedItemCategoryInvalid',
+  'goalLimitReached',
+  'goalUnrealistic',
+  'deadlineInPast',
+  'savedAmountNotAllowed',
+  'cursorInvalid',
+  'idConflict',
+  'accountNotFound',
+  'categoryNotFound',
+  'categoryRequired',
+  'categoryNotAllowed',
+  'transferInvalid',
+  'adjustmentInvalid',
+  'occurredOnInFuture',
+  'isDateString',
+  'isISO8601',
+  'isUUID',
+  'isArray',
+  'arrayMinSize',
+  'arrayMaxSize',
 ]
 
 describe('errors/map', () => {
