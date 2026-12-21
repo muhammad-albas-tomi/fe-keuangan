@@ -154,27 +154,53 @@ Tidak ada gerbang kunci di aplikasi (D-26); data lokal dan access token di memor
 
 ### 4.6 IndexedDB (`src/lib/db/`)
 
-- **DB `batas-harian` v1** (`schema.ts`). Semua store Sprint 1 dibuat di v1:
-  - `accounts` (keyPath `id`, isi `AccountDto`)
-  - `categories` (keyPath `id`, index `kind`, isi `CategoryDto`)
-  - `outbox` (keyPath `clientId`, index `status` dan `createdAt`)
-  - `kv` (key di luar nilai, nilai bebas, mis. `session.owner`, `session.user`)
-  - Perubahan skema: naikkan `DB_VERSION` dan tambahkan blok `if (oldVersion < N)` di `upgradeSchema`. Jangan mengubah blok lama.
+- **DB `batas-harian` v2** (`schema.ts`). Satu pemilik skema per sprint, supaya subtask paralel tidak saling menaikkan versi.
+  - v1 (Sprint 1):
+    - `accounts` (keyPath `id`, isi `AccountDto`)
+    - `categories` (keyPath `id`, index `kind`, isi `CategoryDto`)
+    - `outbox` (keyPath `clientId`, index `status` dan `createdAt`)
+    - `kv` (key di luar nilai, nilai bebas, mis. `session.owner`, `session.user`)
+  - v2 (Sprint 2, blok `if (oldVersion < 2)`, data v1 tidak disentuh):
+    - `transactions` (keyPath `id`, isi `TransactionDto` termasuk tombstone, index `occurredOn`, `accountId`, `toAccountId`, `categoryId`). Baris dengan `toAccountId`/`categoryId` null tidak masuk index terkait (perilaku IndexedDB).
+    - `goals` (keyPath `id`, isi `GoalDto`).
+  - Kunci `kv` baru (konstanta di `schema.ts`):
+
+    | Kunci                             | Isi                                                             |
+    | --------------------------------- | --------------------------------------------------------------- |
+    | `budget.current`                  | `BudgetDto` periode berjalan terakhir (cache baca-saja, A-14)   |
+    | `sync.transactions.cursor`        | `SyncPullMeta.nextCursor` terakhir (opak)                       |
+    | `sync.transactions.initialPulled` | `true` setelah pull awal selesai sampai `hasMore: false`        |
+    | `onboarding.dismissed`            | `true` bila pengguna menutup onboarding di perangkat ini (A-29) |
+
+  - Perubahan skema berikutnya: naikkan `DB_VERSION` dan tambahkan blok `if (oldVersion < N)` di `upgradeSchema`. Jangan mengubah blok lama.
 - **Koneksi** (`database.ts`): `getDb()` membuka satu koneksi per tab secara lazy. Saat tab lain menaikkan versi (`blocking`), koneksi dilepas. Saat koneksi ditutup paksa oleh browser (`terminated`), koneksi dibuka ulang di pemakaian berikutnya. Kegagalan buka tidak di-cache. `closeDb()` menutup koneksi.
 - **API store** (`stores.ts`):
-  - `getAll/put/remove/replaceAll(store, …)` untuk `accounts` dan `categories`. `replaceAll` mengganti seluruh isi dalam satu transaksi (cache hasil GET).
+  - `getAll/put/putMany/remove/replaceAll(store, …)` untuk `accounts`, `categories`, `transactions`, `goals`. `replaceAll` mengganti seluruh isi dalam satu transaksi (cache hasil GET). `putMany` meng-upsert banyak baris dalam satu transaksi (satu halaman pull).
   - `kvGet<T>/kvSet/kvDelete`. Nilai tidak divalidasi; pemanggil menjamin tipenya.
-  - `clearAllUserData()` mengosongkan **semua** store, termasuk outbox dan kv (pemilik, cache sesi), dalam satu transaksi. Dipakai saat keluar dan hapus akun.
+  - `clearAllUserData()` mengosongkan **semua** store, termasuk outbox dan kv (pemilik, cache sesi), dalam satu transaksi. Dipakai saat keluar dan hapus akun. `ensureOwner` memakai daftar store yang ada di DB, jadi store baru ikut terhapus.
+- **Notifikasi perubahan** (`changes.ts`): `notifyDataChanged(store)` dan `subscribeDataChanged(listener)` (mengembalikan fungsi berhenti).
+  - `store` = nama store IndexedDB mana pun (`accounts`, `categories`, `transactions`, `goals`, `outbox`, `kv`).
+  - Pendengar di tab yang sama dipanggil sinkron. Tab lain diberi tahu lewat `BroadcastChannel('batas-harian:data')`. Pesan dengan isi bukan nama store diabaikan. Tanpa `BroadcastChannel`, notifikasi hanya berlaku di tab sendiri.
+  - Penulis memanggil `notifyDataChanged` **setelah** transaksi IndexedDB selesai. Fungsi di `stores.ts` dan `outbox.ts` tidak memanggilnya sendiri.
 
 ### 4.7 Antrean sinkron (D-17, `src/lib/db/outbox.ts`)
 
 - Operasi: `{ clientId, entity, id, baseVersion, data | deleted: true, status, attempts, lastError, createdAt }`.
+  - `data` bertipe `TransactionInput` (keadaan penuh, bukan patch).
   - `clientId` = `crypto.randomUUID()` per operasi (kunci dedup `duplicate` di server).
   - `baseVersion` = versi server yang diedit, `null` untuk operasi buat baru.
   - `createdAt` (ISO) naik ketat per DB, sehingga urutan kirim = urutan antre, termasuk pada milidetik yang sama atau saat jam perangkat mundur.
 - Status: `pending → sending → created | updated | deleted | duplicate | conflict | rejected`. Push yang gagal mengembalikan operasi ke `pending` dengan `lastError`.
-- Fungsi: `enqueue`, `listPending(limit?)` (FIFO), `countPending()` (= `pending` + `sending`, untuk penanda "belum tersinkron"), `markSending` (klaim, `attempts + 1`), `markResult`, `markFailed`, `requeueSending` (operasi `sending` yatim dari tab yang tertutup).
-- Operasi yang sudah dibalas server tetap disimpan dengan statusnya. Pembersihan dan penanganan `conflict`/`rejected` di UI dibuat di Sprint 2.
+- Fungsi runner: `enqueue`, `listPending(limit?)` (FIFO), `countPending()` (= `pending` + `sending`, untuk penanda "belum tersinkron"), `markSending` (klaim, `attempts + 1`), `markResult`, `markFailed`, `requeueSending` (operasi `sending` yatim dari tab yang tertutup).
+- Fungsi untuk penggabungan dan penutupan (Sprint 2). Masing-masing satu transaksi IndexedDB:
+  - `listOpen()`: operasi `pending` + `sending`, terlama dulu (bahan overlay).
+  - `findOpenByEntityId(id)`: operasi terbuka **terbaru** untuk `id`, atau `undefined`. Operasi yang sudah dibalas tidak dihitung.
+  - `replacePendingData(clientId, data)`: mengganti `data` operasi `pending` (tipe operasi tetap). Mengembalikan operasi baru, atau `null` bila sudah bukan `pending` atau berupa hapus (pemanggil mengantre update baru).
+  - `removePending(clientId)`: membuang operasi `pending`. `false` bila sudah bukan `pending`.
+  - `pruneAcknowledged()`: membuang `created`/`updated`/`deleted`/`duplicate`, mengembalikan jumlahnya.
+  - `listNeedsAttention()`: `conflict` dan `rejected`, terlama dulu.
+  - `dismiss(clientId)`: membuang operasi `conflict`/`rejected` yang sudah dilihat pengguna. `false` untuk status lain.
+- `conflict` dan `rejected` disimpan sampai pengguna menutupnya (`dismiss`). Aturan penggabungan klien dan alur UI ada di sprint2-breakdown §3.4.
 
 ### 4.8 Runner sinkron (`src/lib/sync/runner.ts`)
 
@@ -201,14 +227,14 @@ Tidak ada gerbang kunci di aplikasi (D-26); data lokal dan access token di memor
 
 ## 6. Kontrak API dan error
 
-- **Tipe kontrak** ada di `src/types/api/{auth,user,account,category}.ts` dan wajib sama persis dengan kontrak BE (sprint1-breakdown §2.2). `UserDto` membawa `username` (D-25). Envelope sukses `Response<T>` / `ListResponse<T>` dan `ErrorResponse` ada di `src/types/response.ts`. `ErrorResponse.path` opsional karena cabang 400 LazyNest tidak mengirimnya.
+- **Tipe kontrak** ada di `src/types/api/{auth,user,account,category,transaction,budget,goal,sync}.ts` dan wajib sama persis dengan kontrak BE (sprint1-breakdown §2.2, sprint2-breakdown §3.2). `UserDto` membawa `username` (D-25). Envelope sukses `Response<T>` / `ListResponse<T>` dan `ErrorResponse` ada di `src/types/response.ts`. `ErrorResponse.path` opsional karena cabang 400 LazyNest tidak mengirimnya.
 - **`ApiError`** (`src/lib/errors/api-error.ts`) membungkus error axios:
   - `isValidationError()` → `type === 'validationError'` (400).
   - `isAuthenticationError()` → status 401.
   - `isConflict()` → status 409 (mis. `emailTaken`, `usernameTaken`, `accountNameTaken`).
   - `isServerError()` → status ≥ 500. `isNetworkError()` → tidak ada respons terstruktur (`type: 'network_error'` buatan FE).
   - `hasErrorCode(code)` hanya menerima `ErrorCode` dari katalog.
-- **Peta pesan** (`src/lib/errors/map.ts`): `errorMessages` memetakan katalog kode BE (§2.5) dan kode constraint class-validator (`isEmail`, `minLength`, `matches`, `isTimeZone`, dst.) ke pesan Bahasa Indonesia. Kode tak dikenal jatuh ke `detail` dari BE, lalu ke fallback. Kode baru di BE wajib ditambahkan di sini.
+- **Peta pesan** (`src/lib/errors/map.ts`): `errorMessages` memetakan katalog kode BE (§2.5) dan kode constraint class-validator (`isEmail`, `minLength`, `matches`, `isTimeZone`, dst.) ke pesan Bahasa Indonesia. Kode tak dikenal jatuh ke `detail` dari BE, lalu ke fallback. Kode baru di BE wajib ditambahkan di sini. Kode Sprint 2 (sprint2-breakdown §3.7: anggaran, target, amplop, dan per operasi sinkron) serta constraint `isDateString`, `isISO8601`, `isUUID`, `isArray`, `arrayMinSize`, `arrayMaxSize` sudah terdaftar.
 
 ## 7. Kerangka layar
 
