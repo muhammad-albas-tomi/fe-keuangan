@@ -2,7 +2,7 @@ import type { ComponentProps } from 'react'
 
 import { cx } from './cx'
 
-export type StatusTone = 'neutral' | 'good' | 'bad'
+export type StatusTone = 'neutral' | 'good' | 'warn' | 'bad'
 
 export interface StatusBadgeProps extends ComponentProps<'span'> {
   tone?: StatusTone
@@ -11,6 +11,7 @@ export interface StatusBadgeProps extends ComponentProps<'span'> {
 const TONE_CLASS: Record<StatusTone, string> = {
   neutral: 'bg-surface-muted text-ink-muted',
   good: 'bg-accent-soft text-brand',
+  warn: 'bg-warn-soft text-warn-ink',
   bad: 'bg-danger-soft text-danger',
 }
 
