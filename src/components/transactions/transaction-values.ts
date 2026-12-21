@@ -14,28 +14,6 @@ export const MIN_OCCURRED_ON: LocalDate = '2000-01-01'
 
 const LOCAL_DATE = /^(\d{4})-(\d{2})-(\d{2})$/
 
-function pad(value: number, width = 2) {
-  return String(value).padStart(width, '0')
-}
-
-/**
- * Waktu perangkat sebagai ISO 8601 ber-offset (`2026-12-21T09:30:00.000+07:00`).
- * Dihitung dari offset perangkat dengan aritmetika UTC agar tidak bergantung
- * pada zona waktu proses.
- */
-export function toOffsetISOString(date: Date): string {
-  const offsetMinutes = -date.getTimezoneOffset()
-  const shifted = new Date(date.getTime() + offsetMinutes * 60_000)
-  const sign = offsetMinutes >= 0 ? '+' : '-'
-  const abs = Math.abs(offsetMinutes)
-
-  return (
-    `${pad(shifted.getUTCFullYear(), 4)}-${pad(shifted.getUTCMonth() + 1)}-${pad(shifted.getUTCDate())}` +
-    `T${pad(shifted.getUTCHours())}:${pad(shifted.getUTCMinutes())}:${pad(shifted.getUTCSeconds())}.${pad(shifted.getUTCMilliseconds(), 3)}` +
-    `${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`
-  )
-}
-
 /** `true` bila `value` tanggal kalender nyata berformat `YYYY-MM-DD`. */
 export function isLocalDate(value: string): value is LocalDate {
   const match = LOCAL_DATE.exec(value)

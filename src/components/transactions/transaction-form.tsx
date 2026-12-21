@@ -9,6 +9,7 @@ import {
   TextField,
 } from '#/components/ui'
 import { cx, focusRing } from '#/components/ui/cx'
+import { toOffsetIso } from '#/lib/transactions/time'
 import type { AccountDto } from '#/types/api/account'
 import type { CategoryDto } from '#/types/api/category'
 import type { LocalDate, TransactionInput } from '#/types/api/transaction'
@@ -23,7 +24,6 @@ import {
   isLocalDate,
   resolveDefaultAccountId,
   shiftLocalDate,
-  toOffsetISOString,
   validateTransactionForm,
 } from './transaction-values'
 import type {
@@ -138,7 +138,7 @@ export function TransactionForm({
       { type, amount, accountId, categoryId, occurredOn, note },
       {
         today,
-        occurredAt: initial?.occurredAt ?? toOffsetISOString(now()),
+        occurredAt: initial?.occurredAt ?? toOffsetIso(now()),
       },
     )
 

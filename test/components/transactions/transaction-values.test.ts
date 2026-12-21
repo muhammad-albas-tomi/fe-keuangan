@@ -4,47 +4,12 @@ import {
   resolveDefaultAccountId,
   selectableAccounts,
   shiftLocalDate,
-  toOffsetISOString,
   validateTransactionForm,
 } from '#/components/transactions/transaction-values'
 import type { TransactionFormValues } from '#/components/transactions/transaction-values'
 
 import { makeAccount } from '../../lib/accounts/fixtures'
 import { makeCategory } from '../../lib/categories/fixtures'
-
-// Pola ISO ber-offset yang sama dengan engine (BE memakainya untuk `occurredAt`).
-const ISO_OFFSET =
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/
-
-afterEach(() => jest.restoreAllMocks())
-
-describe('toOffsetISOString', () => {
-  it('memakai offset perangkat dan bergeser ke tanggal lokal', () => {
-    // WIB: getTimezoneOffset() = -420. 20:30Z = 03:30 hari berikutnya.
-    jest.spyOn(Date.prototype, 'getTimezoneOffset').mockReturnValue(-420)
-
-    const result = toOffsetISOString(new Date('2026-12-21T20:30:15.042Z'))
-
-    expect(result).toBe('2026-12-22T03:30:15.042+07:00')
-    expect(result).toMatch(ISO_OFFSET)
-  })
-
-  it('offset negatif dan tidak bulat jam ditulis dengan tanda dan menit', () => {
-    jest.spyOn(Date.prototype, 'getTimezoneOffset').mockReturnValue(210)
-
-    expect(toOffsetISOString(new Date('2026-01-01T01:00:00.000Z'))).toBe(
-      '2025-12-31T21:30:00.000-03:30',
-    )
-  })
-
-  it('UTC memakai +00:00', () => {
-    jest.spyOn(Date.prototype, 'getTimezoneOffset').mockReturnValue(0)
-
-    expect(toOffsetISOString(new Date('2026-06-05T00:00:00.000Z'))).toBe(
-      '2026-06-05T00:00:00.000+00:00',
-    )
-  })
-})
 
 describe('shiftLocalDate / isLocalDate', () => {
   it('menggeser melewati batas bulan, tahun, dan kabisat', () => {
