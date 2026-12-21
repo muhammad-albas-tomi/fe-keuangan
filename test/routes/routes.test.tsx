@@ -88,7 +88,9 @@ describe('routes', () => {
         screen.getByText(EMPTY_STATE),
       )
       expect(screen.getByRole('heading', { name: 'Beranda' })).toBeVisible()
-      expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
+      expect(
+        screen.getByRole('navigation', { name: 'Navigasi utama' }),
+      ).toBeInTheDocument()
       expect(screen.getByTestId('devtools')).toBeInTheDocument()
     })
 
