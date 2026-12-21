@@ -16,6 +16,7 @@ jest.mock('@tanstack/react-router-devtools', () => ({
 }))
 
 const COOKIE_NAME = authConfig.cookie.name
+const EMPTY_STATE = 'Batas harian tampil setelah anggaran bulanan diisi.'
 
 function setAuthCookie(accessToken: string | null) {
   document.cookie = `${COOKIE_NAME}=${btoa(
@@ -52,12 +53,19 @@ describe('routes', () => {
       })
     })
 
-    it('pengunjung bersesi melihat konten Home dan devtools', async () => {
+    it('pengunjung bersesi melihat Beranda di dalam AppShell', async () => {
       setAuthCookie('token')
 
       await renderAt('/')
 
-      expect(screen.getByText(/Lorem ipsum/)).toBeInTheDocument()
+      expect(
+        screen.getByRole('heading', { name: 'Beranda' }),
+      ).toBeInTheDocument()
+      expect(screen.getByTestId('app-shell')).toContainElement(
+        screen.getByText(EMPTY_STATE),
+      )
+      // Baru satu item nav: navigasi bawah disembunyikan.
+      expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
       expect(screen.getByTestId('devtools')).toBeInTheDocument()
     })
   })
@@ -69,7 +77,7 @@ describe('routes', () => {
       await renderAt('/sign-in')
 
       await waitFor(() => {
-        expect(screen.getByText(/Lorem ipsum/)).toBeInTheDocument()
+        expect(screen.getByText(EMPTY_STATE)).toBeInTheDocument()
       })
     })
 
@@ -117,7 +125,7 @@ describe('routes', () => {
         password: 'rahasia',
       })
       await waitFor(() => {
-        expect(screen.getByText(/Lorem ipsum/)).toBeInTheDocument()
+        expect(screen.getByText(EMPTY_STATE)).toBeInTheDocument()
       })
     })
 
@@ -198,25 +206,6 @@ describe('routes', () => {
         'Server sedang down',
       )
     })
-  })
-
-  it('tombol Click Me melempar error', async () => {
-    setAuthCookie('token')
-
-    await renderAt('/')
-    const onError = jest.fn((event: ErrorEvent) => event.preventDefault())
-    window.addEventListener('error', onError)
-    // jsdom melaporkan error handler lewat console.error
-    const consoleError = jest
-      .spyOn(console, 'error')
-      .mockImplementation(() => undefined)
-
-    fireEvent.click(screen.getByRole('button', { name: 'Click Me' }))
-
-    expect(onError).toHaveBeenCalledTimes(1)
-    expect(onError.mock.calls[0]?.[0].error).toEqual(new Error('oops!'))
-    window.removeEventListener('error', onError)
-    consoleError.mockRestore()
   })
 
   it('path tidak dikenal menampilkan NotFound', async () => {

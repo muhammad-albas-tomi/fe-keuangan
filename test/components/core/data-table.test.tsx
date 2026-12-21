@@ -119,6 +119,42 @@ describe('components/core/data-table', () => {
     expect(await screen.findByText('Tidak ada item.')).toBeInTheDocument()
   })
 
+  it('tanpa flag opsional hanya merender tabel dengan pesan kosong bawaan', async () => {
+    mockGet.mockResolvedValueOnce({
+      data: { data: [], meta: { page: 1, totalPage: 0, totalData: 0 } },
+    })
+
+    render(
+      <QueryClientProvider client={getQueryClient()}>
+        <DataTable<Row> columns={columns} context="items" />
+      </QueryClientProvider>,
+    )
+
+    expect(
+      await screen.findByText('Tidak ada data ditemukan.'),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('columnheader', { name: 'No' }),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByTestId('datatable-search')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('navigation', { name: 'Navigasi halaman' }),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText(/hasil/)).not.toBeInTheDocument()
+  })
+
+  it('label search menjadi nama aksesibel input dan placeholder bawaan dipakai', async () => {
+    mockGet.mockResolvedValueOnce({ data: makePage(1, 10) })
+
+    renderTable({ searchProps: { label: 'Cari item' } })
+
+    const input = screen.getByRole('textbox', { name: 'Cari item' })
+
+    expect(input).toHaveAttribute('placeholder', 'Cari...')
+    expect(screen.getByText('Cari item')).toBeInTheDocument()
+    expect(await screen.findByText('Item 1')).toBeInTheDocument()
+  })
+
   it('search mengubah params.search dan memicu fetch ulang', async () => {
     mockGet.mockResolvedValue({ data: makePage(1, 10) })
 

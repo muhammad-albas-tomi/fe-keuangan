@@ -20,6 +20,18 @@ describe('hooks/use-debounced-callback', () => {
     expect(callback).toHaveBeenCalledWith('a')
   })
 
+  it('tanpa delay memakai jeda bawaan 500 ms', () => {
+    const callback = jest.fn()
+    const { result } = renderHook(() => useDebouncedCallback(callback))
+
+    act(() => result.current())
+    act(() => jest.advanceTimersByTime(499))
+    expect(callback).not.toHaveBeenCalled()
+
+    act(() => jest.advanceTimersByTime(1))
+    expect(callback).toHaveBeenCalledTimes(1)
+  })
+
   it('pemanggilan beruntun hanya mengeksekusi argumen terakhir', () => {
     const callback = jest.fn()
     const { result } = renderHook(() => useDebouncedCallback(callback, 500))

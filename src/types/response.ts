@@ -19,5 +19,7 @@ export type ErrorResponse = {
     detail: string | null
     code: string | null
   }>
+  // Opsional: cabang 400 LazyNest tidak mengirimnya (§2.1).
+  path?: string
   timestamp: string
 }
