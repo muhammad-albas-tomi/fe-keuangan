@@ -176,6 +176,29 @@ describe('lib/auth lintas tab', () => {
     expect(refreshCalls).toBe(1)
   })
 
+  it('perubahan profil di satu tab dibagikan tanpa memutar versi sesi', async () => {
+    const tabA = await openTab()
+    const tabB = await openTab()
+    serveRefresh(tabA)
+    serveRefresh(tabB)
+
+    await tabA.auth.refreshSession()
+    await tabB.auth.refreshSession()
+    refreshCalls = 0
+
+    await tabA.auth.updateSessionUser({
+      ...makeSession('x').user,
+      name: 'Nama Baru',
+    })
+    await Promise.resolve()
+
+    expect(tabB.store.authStore.getState().user?.name).toBe('Nama Baru')
+
+    // Pesan profil bukan sesi baru: refresh tab B tetap memanggil API.
+    await tabB.auth.refreshSession()
+    expect(refreshCalls).toBe(1)
+  })
+
   it('tanpa BroadcastChannel tetap berjalan', async () => {
     Reflect.deleteProperty(globalThis, 'BroadcastChannel')
     const tabA = await openTab()

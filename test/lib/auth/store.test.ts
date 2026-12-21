@@ -52,4 +52,18 @@ describe('lib/auth/store', () => {
       status: 'offline',
     })
   })
+
+  it('updateUser mengganti profil pengguna yang sama, mengabaikan pengguna lain', () => {
+    const store = createAuthStore()
+    const session = makeSession('access')
+
+    store.getState().setSession(session)
+    store.getState().updateUser({ ...session.user, name: 'Baru' })
+
+    expect(store.getState().user?.name).toBe('Baru')
+    expect(store.getState().accessToken).toBe('access')
+
+    store.getState().updateUser({ ...session.user, id: 'lain', name: 'Lain' })
+    expect(store.getState().user?.name).toBe('Baru')
+  })
 })
