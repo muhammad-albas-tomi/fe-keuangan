@@ -18,6 +18,8 @@ import type { AccountDto } from '#/types/api/account'
 
 import { makeUser } from '../auth/fixtures'
 
+import { makeTransactionInput } from './fixtures'
+
 const account: AccountDto = {
   id: 'acc-1',
   name: 'Dompet',
@@ -37,7 +39,7 @@ async function seedLocalData() {
     entity: 'transaction',
     id: 'trx-1',
     baseVersion: null,
-    data: { amount: 1 },
+    data: makeTransactionInput({ amount: 1 }),
   })
 }
 

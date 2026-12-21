@@ -12,11 +12,14 @@ import {
   kvGet,
   kvSet,
   put,
+  putMany,
   remove,
   replaceAll,
 } from '#/lib/db/stores'
 import type { AccountDto } from '#/types/api/account'
 import type { CategoryDto } from '#/types/api/category'
+
+import { makeGoal, makeTransaction, makeTransactionInput } from './fixtures'
 
 function makeAccount(overrides: Partial<AccountDto> = {}): AccountDto {
   return {
@@ -95,6 +98,54 @@ describe('lib/db/stores', () => {
     expect(await getAll('accounts')).toEqual([])
   })
 
+  it('putMany menulis semua baris sekaligus dan menimpa versi lama', async () => {
+    await put('transactions', makeTransaction({ id: 'tx-1', amount: 1 }))
+
+    await putMany('transactions', [
+      makeTransaction({ id: 'tx-1', amount: 2, version: 2 }),
+      makeTransaction({ id: 'tx-2', deletedAt: '2026-12-21T04:00:00.000Z' }),
+    ])
+    await putMany('transactions', [])
+
+    expect(await getAll('transactions')).toEqual([
+      makeTransaction({ id: 'tx-1', amount: 2, version: 2 }),
+      makeTransaction({ id: 'tx-2', deletedAt: '2026-12-21T04:00:00.000Z' }),
+    ])
+  })
+
+  it('indeks transaksi mencari per tanggal, akun, akun tujuan, dan kategori', async () => {
+    await putMany('transactions', [
+      makeTransaction({ id: 'tx-1' }),
+      makeTransaction({
+        id: 'tx-2',
+        type: 'transfer',
+        accountId: 'acc-1',
+        toAccountId: 'acc-2',
+        categoryId: null,
+        occurredOn: '2026-12-22',
+      }),
+    ])
+
+    const db = await getDb()
+    const ids = (rows: { id: string }[]) => rows.map((row) => row.id)
+
+    expect(
+      ids(await db.getAllFromIndex('transactions', 'occurredOn', '2026-12-22')),
+    ).toEqual(['tx-2'])
+    expect(
+      ids(await db.getAllFromIndex('transactions', 'accountId', 'acc-1')),
+    ).toEqual(['tx-1', 'tx-2'])
+    expect(
+      ids(await db.getAllFromIndex('transactions', 'toAccountId', 'acc-2')),
+    ).toEqual(['tx-2'])
+    expect(
+      ids(await db.getAllFromIndex('transactions', 'categoryId', 'cat-1')),
+    ).toEqual(['tx-1'])
+    // Nilai null tidak diindeks, jadi tidak muncul sebagai kunci apa pun.
+    expect(await db.count('transactions')).toBe(2)
+    expect(await db.countFromIndex('transactions', 'toAccountId')).toBe(1)
+  })
+
   it('kvGet/kvSet/kvDelete menyimpan nilai apa adanya', async () => {
     expect(await kvGet('session.user')).toBeUndefined()
 
@@ -113,12 +164,14 @@ describe('lib/db/stores', () => {
   it('clearAllUserData mengosongkan semua store', async () => {
     await put('accounts', makeAccount())
     await put('categories', makeCategory())
+    await put('transactions', makeTransaction())
+    await put('goals', makeGoal())
     await kvSet('cache.sample', { hash: 'x' })
     await enqueue({
       entity: 'transaction',
       id: 'tx-1',
       baseVersion: null,
-      data: { amount: 10_000 },
+      data: makeTransactionInput(),
     })
 
     await clearAllUserData()
@@ -127,6 +180,8 @@ describe('lib/db/stores', () => {
 
     expect(await db.count('accounts')).toBe(0)
     expect(await db.count('categories')).toBe(0)
+    expect(await db.count('transactions')).toBe(0)
+    expect(await db.count('goals')).toBe(0)
     expect(await db.count('outbox')).toBe(0)
     expect(await db.count('kv')).toBe(0)
   })

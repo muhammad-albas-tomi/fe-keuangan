@@ -5,21 +5,30 @@ import { deleteDB } from 'idb'
 import { closeDb, getDb } from '#/lib/db/database'
 import {
   countPending,
+  dismiss,
   enqueue,
+  findOpenByEntityId,
+  listNeedsAttention,
+  listOpen,
   listPending,
   markFailed,
   markResult,
   markSending,
+  pruneAcknowledged,
+  removePending,
+  replacePendingData,
   requeueSending,
 } from '#/lib/db/outbox'
 import { DB_NAME } from '#/lib/db/schema'
+
+import { makeTransactionInput } from './fixtures'
 
 function enqueueCreate(id: string) {
   return enqueue({
     entity: 'transaction',
     id,
     baseVersion: null,
-    data: { amount: 10_000 },
+    data: makeTransactionInput(),
   })
 }
 
@@ -54,7 +63,7 @@ describe('lib/db/outbox', () => {
       entity: 'transaction',
       id: 'tx-1',
       baseVersion: null,
-      data: { amount: 10_000 },
+      data: makeTransactionInput(),
       status: 'pending',
       attempts: 0,
       lastError: null,
@@ -167,5 +176,156 @@ describe('lib/db/outbox', () => {
       first.clientId,
       second.clientId,
     ])
+  })
+
+  describe('operasi lanjutan Sprint 2', () => {
+    function enqueueUpdate(id: string, baseVersion: number) {
+      return enqueue({
+        entity: 'transaction',
+        id,
+        baseVersion,
+        data: makeTransactionInput({ amount: 20_000 }),
+      })
+    }
+
+    it('findOpenByEntityId mengembalikan operasi terbuka terbaru untuk id itu', async () => {
+      const create = await enqueueCreate('tx-1')
+      await enqueueCreate('tx-2')
+
+      expect((await findOpenByEntityId('tx-1'))?.clientId).toBe(create.clientId)
+
+      await markSending([create.clientId])
+      const update = await enqueueUpdate('tx-1', 1)
+
+      // Ada sending dan pending: yang terbaru (pending) yang dikembalikan.
+      expect((await findOpenByEntityId('tx-1'))?.clientId).toBe(update.clientId)
+      expect(await findOpenByEntityId('tidak-ada')).toBeUndefined()
+      expect((await listOpen()).map((op) => op.id)).toEqual([
+        'tx-1',
+        'tx-2',
+        'tx-1',
+      ])
+    })
+
+    it('findOpenByEntityId mengabaikan operasi yang sudah dibalas', async () => {
+      const create = await enqueueCreate('tx-1')
+      const conflict = await enqueueUpdate('tx-1', 1)
+
+      await markSending([create.clientId, conflict.clientId])
+      await markResult([
+        { clientId: create.clientId, status: 'created' },
+        { clientId: conflict.clientId, status: 'conflict' },
+      ])
+
+      expect(await findOpenByEntityId('tx-1')).toBeUndefined()
+      expect(await listOpen()).toEqual([])
+    })
+
+    it('replacePendingData mengganti data operasi pending tanpa mengubah tipenya', async () => {
+      const create = await enqueueCreate('tx-1')
+      const data = makeTransactionInput({ amount: 55_000, note: 'baru' })
+
+      const replaced = await replacePendingData(create.clientId, data)
+
+      expect(replaced).toEqual({ ...create, data })
+      expect(replaced).toMatchObject({ baseVersion: null, status: 'pending' })
+      expect(await getOperation(create.clientId)).toEqual(replaced)
+    })
+
+    it('replacePendingData menolak operasi yang sudah sending, hapus, atau tidak ada', async () => {
+      const sending = await enqueueCreate('tx-1')
+      const del = await enqueue({
+        entity: 'transaction',
+        id: 'tx-2',
+        baseVersion: 1,
+        deleted: true,
+      })
+      const data = makeTransactionInput({ amount: 1 })
+
+      await markSending([sending.clientId])
+
+      expect(await replacePendingData(sending.clientId, data)).toBeNull()
+      expect(await replacePendingData(del.clientId, data)).toBeNull()
+      expect(await replacePendingData('tidak-ada', data)).toBeNull()
+      expect(await getOperation(sending.clientId)).toMatchObject({
+        status: 'sending',
+        data: makeTransactionInput(),
+      })
+      expect(await getOperation(del.clientId)).not.toHaveProperty('data')
+    })
+
+    it('removePending hanya membuang operasi pending', async () => {
+      const pending = await enqueueCreate('tx-1')
+      const sending = await enqueueCreate('tx-2')
+
+      await markSending([sending.clientId])
+
+      expect(await removePending(sending.clientId)).toBe(false)
+      expect(await removePending('tidak-ada')).toBe(false)
+      expect(await removePending(pending.clientId)).toBe(true)
+      expect(await getOperation(pending.clientId)).toBeUndefined()
+      expect(await getOperation(sending.clientId)).toBeDefined()
+    })
+
+    it('pruneAcknowledged membuang yang dikonfirmasi dan menyimpan sisanya', async () => {
+      const ops = [
+        await enqueueCreate('tx-1'),
+        await enqueueCreate('tx-2'),
+        await enqueueCreate('tx-3'),
+        await enqueueCreate('tx-4'),
+        await enqueueCreate('tx-5'),
+        await enqueueCreate('tx-6'),
+        await enqueueCreate('tx-7'),
+      ]
+
+      await markSending(ops.slice(0, 6).map((op) => op.clientId))
+      await markResult([
+        { clientId: ops[0].clientId, status: 'created' },
+        { clientId: ops[1].clientId, status: 'updated' },
+        { clientId: ops[2].clientId, status: 'deleted' },
+        { clientId: ops[3].clientId, status: 'duplicate' },
+        { clientId: ops[4].clientId, status: 'conflict' },
+        { clientId: ops[5].clientId, status: 'rejected', error: 'x' },
+      ])
+
+      expect(await pruneAcknowledged()).toBe(4)
+      expect(await pruneAcknowledged()).toBe(0)
+
+      const db = await getDb()
+
+      expect((await db.getAll('outbox')).map((op) => op.id).sort()).toEqual([
+        'tx-5',
+        'tx-6',
+        'tx-7',
+      ])
+    })
+
+    it('listNeedsAttention memuat conflict dan rejected berurutan, dismiss menutupnya', async () => {
+      const first = await enqueueCreate('tx-1')
+      const second = await enqueueCreate('tx-2')
+      const third = await enqueueCreate('tx-3')
+      const open = await enqueueCreate('tx-4')
+
+      await markSending([first.clientId, second.clientId, third.clientId])
+      await markResult([
+        { clientId: first.clientId, status: 'rejected', error: 'amount' },
+        { clientId: second.clientId, status: 'created' },
+        { clientId: third.clientId, status: 'conflict' },
+      ])
+
+      expect((await listNeedsAttention()).map((op) => op.id)).toEqual([
+        'tx-1',
+        'tx-3',
+      ])
+
+      // Hanya conflict/rejected yang bisa ditutup.
+      expect(await dismiss(second.clientId)).toBe(false)
+      expect(await dismiss(open.clientId)).toBe(false)
+      expect(await dismiss('tidak-ada')).toBe(false)
+      expect(await dismiss(first.clientId)).toBe(true)
+
+      expect((await listNeedsAttention()).map((op) => op.id)).toEqual(['tx-3'])
+      expect(await getOperation(open.clientId)).toBeDefined()
+    })
   })
 })

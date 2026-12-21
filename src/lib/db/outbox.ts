@@ -1,9 +1,12 @@
+import type { TransactionInput } from '#/types/api/transaction'
+
 import { getDb } from './database'
 import type {
   OutboxEntity,
   OutboxOperation,
   OutboxPayload,
   OutboxResultStatus,
+  OutboxStatus,
 } from './schema'
 
 export type EnqueueInput = {
@@ -144,4 +147,129 @@ export async function requeueSending() {
     ),
     tx.done,
   ])
+}
+
+// Operasi terbuka (`pending` atau `sending`), terlama lebih dulu. Dibaca dalam
+// satu transaksi agar tidak ada operasi yang lolos saat berpindah status.
+export async function listOpen() {
+  const db = await getDb()
+  const tx = db.transaction('outbox')
+  const index = tx.store.index('status')
+  const [pending, sending] = await Promise.all([
+    index.getAll('pending'),
+    index.getAll('sending'),
+    tx.done,
+  ])
+
+  return [...pending, ...sending].sort((a, b) =>
+    a.createdAt < b.createdAt ? -1 : 1,
+  )
+}
+
+// Operasi terbuka terbaru untuk `id`, atau `undefined`. Operasi yang sudah
+// dibalas (termasuk `conflict`/`rejected`) tidak dihitung.
+export async function findOpenByEntityId(id: string) {
+  const open = await listOpen()
+
+  return open.filter((operation) => operation.id === id).at(-1)
+}
+
+// Mengganti `data` operasi yang masih `pending` (tipe operasi tetap). Mengembalikan
+// operasi baru, atau `null` bila operasi sudah tidak `pending` (mis. sudah
+// dikirim) atau berupa hapus; pemanggil lalu mengantre update baru.
+export async function replacePendingData(
+  clientId: string,
+  data: TransactionInput,
+) {
+  const db = await getDb()
+  const tx = db.transaction('outbox', 'readwrite')
+  const operation = await tx.store.get(clientId)
+
+  if (operation?.status !== 'pending' || operation.deleted) {
+    await tx.done
+
+    return null
+  }
+
+  const next: OutboxOperation = { ...operation, data }
+
+  await Promise.all([tx.store.put(next), tx.done])
+
+  return next
+}
+
+// Membuang operasi yang masih `pending` (mis. hapus transaksi yang belum
+// pernah terkirim). Mengembalikan `false` bila sudah tidak `pending`.
+export async function removePending(clientId: string) {
+  const db = await getDb()
+  const tx = db.transaction('outbox', 'readwrite')
+  const operation = await tx.store.get(clientId)
+
+  if (operation?.status !== 'pending') {
+    await tx.done
+
+    return false
+  }
+
+  await Promise.all([tx.store.delete(clientId), tx.done])
+
+  return true
+}
+
+const ACKNOWLEDGED: readonly OutboxStatus[] = [
+  'created',
+  'updated',
+  'deleted',
+  'duplicate',
+]
+
+const NEEDS_ATTENTION: readonly OutboxStatus[] = ['conflict', 'rejected']
+
+// Membuang operasi yang sudah dikonfirmasi server. `conflict` dan `rejected`
+// disimpan sampai pengguna menutupnya. Mengembalikan jumlah yang dibuang.
+export async function pruneAcknowledged() {
+  const db = await getDb()
+  const tx = db.transaction('outbox', 'readwrite')
+  const index = tx.store.index('status')
+  const done = (
+    await Promise.all(ACKNOWLEDGED.map((status) => index.getAllKeys(status)))
+  ).flat()
+
+  await Promise.all([...done.map((key) => tx.store.delete(key)), tx.done])
+
+  return done.length
+}
+
+// Operasi `conflict`/`rejected` yang belum ditutup pengguna, terlama dulu.
+export async function listNeedsAttention() {
+  const db = await getDb()
+  const tx = db.transaction('outbox')
+  const index = tx.store.index('status')
+  const [conflicts, rejected] = await Promise.all([
+    index.getAll('conflict'),
+    index.getAll('rejected'),
+    tx.done,
+  ])
+
+  return [...conflicts, ...rejected].sort((a, b) =>
+    a.createdAt < b.createdAt ? -1 : 1,
+  )
+}
+
+// Menutup operasi `conflict`/`rejected` (pengguna sudah melihatnya). Mengembalikan
+// `false` bila operasi tidak ada atau bukan dalam status itu.
+export async function dismiss(clientId: string) {
+  const db = await getDb()
+  const tx = db.transaction('outbox', 'readwrite')
+  const operation = await tx.store.get(clientId)
+
+  if (!operation || !NEEDS_ATTENTION.includes(operation.status)) {
+    await tx.done
+
+    return false
+  }
+
+  await Promise.all([tx.store.delete(clientId), tx.done])
+
+  return true
 }

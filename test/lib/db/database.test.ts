@@ -12,23 +12,37 @@ afterEach(async () => {
 })
 
 describe('lib/db/database', () => {
-  it('membuat skema v1 lengkap dengan key dan index', async () => {
+  it('membuat skema v2 lengkap dengan key dan index', async () => {
     const db = await getDb()
 
     expect(db.name).toBe('batas-harian')
-    expect(db.version).toBe(1)
+    expect(db.version).toBe(2)
     expect(Array.from(db.objectStoreNames).sort()).toEqual([
       'accounts',
       'categories',
+      'goals',
       'kv',
       'outbox',
+      'transactions',
     ])
 
-    const tx = db.transaction(['accounts', 'categories', 'outbox', 'kv'])
+    const tx = db.transaction([
+      'accounts',
+      'categories',
+      'goals',
+      'outbox',
+      'transactions',
+      'kv',
+    ])
 
     expect(tx.objectStore('accounts').keyPath).toBe('id')
     expect(tx.objectStore('categories').keyPath).toBe('id')
     expect(tx.objectStore('categories').index('kind').keyPath).toBe('kind')
+    expect(tx.objectStore('goals').keyPath).toBe('id')
+    expect(tx.objectStore('transactions').keyPath).toBe('id')
+    expect(
+      Array.from(tx.objectStore('transactions').indexNames).sort(),
+    ).toEqual(['accountId', 'categoryId', 'occurredOn', 'toAccountId'])
     expect(tx.objectStore('outbox').keyPath).toBe('clientId')
     expect(Array.from(tx.objectStore('outbox').indexNames).sort()).toEqual([
       'createdAt',
@@ -36,6 +50,50 @@ describe('lib/db/database', () => {
     ])
     expect(tx.objectStore('kv').keyPath).toBeNull()
     await tx.done
+  })
+
+  it('migrasi v1 → v2 menambah store baru dan mempertahankan data v1', async () => {
+    // Meniru DB hasil rilis Sprint 1 (persis blok `oldVersion < 1`).
+    const v1 = await openDB(DB_NAME, 1, {
+      upgrade(db) {
+        db.createObjectStore('accounts', { keyPath: 'id' })
+        db.createObjectStore('categories', { keyPath: 'id' }).createIndex(
+          'kind',
+          'kind',
+        )
+        const outbox = db.createObjectStore('outbox', { keyPath: 'clientId' })
+        outbox.createIndex('status', 'status')
+        outbox.createIndex('createdAt', 'createdAt')
+        db.createObjectStore('kv')
+      },
+    })
+    const pending = { clientId: 'op-1', status: 'pending', createdAt: 'x' }
+
+    await v1.put('accounts', { id: 'acc-1', name: 'Dompet' })
+    await v1.put('categories', { id: 'cat-1', kind: 'fixed' })
+    await v1.put('outbox', pending)
+    await v1.put('kv', 'u-1', 'session.owner')
+    v1.close()
+
+    const db = await getDb()
+
+    expect(db.version).toBe(2)
+    expect(await db.get('accounts', 'acc-1')).toEqual({
+      id: 'acc-1',
+      name: 'Dompet',
+    })
+    expect(await db.getAllFromIndex('categories', 'kind', 'fixed')).toEqual([
+      { id: 'cat-1', kind: 'fixed' },
+    ])
+    expect(await db.getAllFromIndex('outbox', 'status', 'pending')).toEqual([
+      pending,
+    ])
+    expect(await db.get('kv', 'session.owner')).toBe('u-1')
+    expect(await db.count('transactions')).toBe(0)
+    expect(await db.count('goals')).toBe(0)
+    expect(
+      Array.from(db.transaction('transactions').store.indexNames).sort(),
+    ).toEqual(['accountId', 'categoryId', 'occurredOn', 'toAccountId'])
   })
 
   it('melepas koneksi agar tab lain bisa menaikkan versi', async () => {

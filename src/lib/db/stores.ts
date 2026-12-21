@@ -4,7 +4,8 @@ import { getDb } from './database'
 import type { BatasHarianDB } from './schema'
 
 // Store cache data server (hasil GET), dikunci `id`.
-export type EntityStoreName = 'accounts' | 'categories'
+export type EntityStoreName =
+  'accounts' | 'categories' | 'transactions' | 'goals'
 
 export type EntityOf<TStore extends EntityStoreName> = StoreValue<
   BatasHarianDB,
@@ -26,6 +27,19 @@ export async function put<TStore extends EntityStoreName>(
   const db = await getDb()
 
   await db.put(store, value)
+}
+
+// Menulis banyak baris dalam satu transaksi (upsert), mis. satu halaman pull.
+export async function putMany<TStore extends EntityStoreName>(
+  store: TStore,
+  values: readonly EntityOf<TStore>[],
+) {
+  if (values.length === 0) return
+
+  const db = await getDb()
+  const tx = db.transaction(store, 'readwrite')
+
+  await Promise.all([...values.map((value) => tx.store.put(value)), tx.done])
 }
 
 export async function remove(store: EntityStoreName, id: string) {
