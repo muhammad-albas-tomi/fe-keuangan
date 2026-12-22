@@ -306,7 +306,7 @@ Mengubah atau menghapus baris menutup catatan `conflict`/`rejected` miliknya (pe
 - **Target** (`src/lib/goals`)
   - `loadGoals()` mengambil semua status sekali (`status=all&isPaginate=false`), mengganti store `goals`; penyaringan arsip di klien (`filterGoals`, `findPrimaryGoal`, `upsertGoal` di `select.ts`). Offline → store `goals`.
   - `useGoals`, `useSaveGoal` (buat/ubah), `useArchiveGoal`, `useDeleteGoal`. Setelah mutasi, baris ditulis ke IndexedDB dan cache query, lalu daftar target dan anggaran di-invalidate: yang utama berpindah dan S/F anggaran bisa berubah (K-6).
-  - `mapGoalError`: `goalUnrealistic` ke `targetAmount`, `deadlineInPast` ke `deadline`, `goalLimitReached` ke `form`.
+  - `mapGoalError`: `goalUnrealistic` ke `targetAmount`, `deadlineInPast` ke `deadline`, `goalLimitReached` ke `form`. Kode BE-8 tanpa pesan lokal tampil dengan `detail` dari server (`getMessageByCode` jatuh ke `detail` untuk kode tak dikenal), dipetakan ke field lewat `attr`: `deadlineNotAllowed` (400, `deadline`: batas belanja tidak boleh bertenggat), `goalArchived` (400, `isPrimary`: target diarsipkan tidak bisa jadi utama), dan `goalPrimaryConflict` (409, `isPrimary`: jaring pengaman indeks unik target utama; tidak diharapkan muncul karena server menulis serial per pengguna, klien cukup memuat ulang daftar). Field `isPrimary` belum punya isian form, jadi pesannya masuk ke pesan form.
 - **Fungsi murni** (`src/lib/budgets/daily-limit.ts`)
   - `computeDailyLimitView({ budget, primaryGoal, today, periodStartDay, spending })` → `{ limit, remainingToday, remainingPeriod, status, initialPlan, daysLeft, projected } | null` (`null` bila `budget` atau `income` null).
     - `today` dalam periode `budget`: F = `budget.flexibleFund` dari server (S terkunci, K-6).
@@ -330,7 +330,7 @@ Mengubah atau menghapus baris menutup catatan `conflict`/`rejected` miliknya (pe
 - Rute grup `(authenticated)` dirender di dalam `AppShell` (`src/components/layout/app-shell.tsx`): satu kolom `max-w-md` di tengah, mobile-first, dengan padding `env(safe-area-inset-*)` untuk poni dan home indicator. Efektif penuh di perangkat setelah `index.html` memakai `viewport-fit=cover`.
 - `AuthenticatedLayout` (`src/routes/(authenticated)/route.tsx`) memasang `useSessionRecovery()` (§3.9) dan `useTransactionSync()` (§4.9), lalu merender `AppShell`. Di atas konten, `AppShell` menampilkan `OfflineBanner` lalu `SyncIndicator` (penanda belum tersinkron / perlu tindakan, §4.9).
 - Navigasi bawah (`BottomNav`) dibentuk dari `NAV_ITEMS` (`src/components/layout/nav-items.ts`): Beranda, Akun, Kategori, Profil. Komponen **disembunyikan bila item < 2**. Item fitur ditambahkan di `NAV_ITEMS`, bukan di komponen. Item `/` aktif hanya pada path persis.
-- Daftar rute: `(auth)` = `/sign-in`, `/sign-up` (publik); `(authenticated)` = `/`, `/accounts`, `/categories`, `/profile`. Guard: §3.6; buka offline: §3.9.
+- Daftar rute: `(auth)` = `/sign-in`, `/sign-up` (publik); `(authenticated)` = `/`, `/accounts`, `/categories`, `/profile`, ditambah rute Sprint 2 `/transactions` (§7.11), `/onboarding` (§7.12), `/goals` (§7.13), dan `/budget` (§7.14). Rute Sprint 2 baru masuk `routeTree.gen.ts` dan navigasi bawah saat subtask integrasi (K-12, D-37). Guard: §3.6; buka offline: §3.9.
 - **`src/routeTree.gen.ts` di-commit.** Dev server dan `pnpm generate-routes` (`tsr generate`) menulisnya; setiap menambah, memindah, atau menamai ulang rute, jalankan perintah itu dan commit hasilnya, kalau tidak tipe `<Link to>` tidak mengenal rute baru. Komponen lokal rute berada di `-components/` (diabaikan generator).
 
 ### 7.1 Komponen UI dasar (`src/components/ui`)
@@ -428,7 +428,7 @@ Inti produk (PRD §8): **B_h hari ini adalah angka terbesar di layar**, berwarna
 
 - **Rute:** `src/routes/(authenticated)/accounts/index.tsx` → `AccountsPage` (`-components/accounts-page.tsx`). Form tambah/ubah adalah `Sheet` (`-components/account-form-sheet.tsx`), bukan rute terpisah.
 - **Kode data** (`src/lib/accounts/`): `api.ts` (`fetchAccounts`, `createAccount`, `updateAccount`, `sortAccounts`, tipe `AccountInput`/`AccountPatch`), `queries.ts` (`useAccounts`, `useCreateAccount`, `useUpdateAccount`; query key `['accounts']`), `form.ts` (`validateAccountForm`, `diffAccount`, `toAccountFormErrors`), `icons.tsx`, `account-types.ts`.
-- **Satu GET untuk semua tampilan:** `GET /accounts?status=all&isPaginate=false&orderBy=createdAt:ASC` dipanggil sekali; pemisahan aktif/diarsipkan dan total saldo dihitung di klien, sehingga satu cache IndexedDB melayani kedua tampilan. Total saldo = jumlah `balance` akun **aktif** (S1: `balance == openingBalance`; S2 mengganti rumusnya tanpa mengubah layar).
+- **Satu GET untuk semua tampilan:** `GET /accounts?status=all&isPaginate=false&orderBy=createdAt:ASC` dipanggil sekali; pemisahan aktif/diarsipkan dan total saldo dihitung di klien, sehingga satu cache IndexedDB melayani kedua tampilan. Total saldo = jumlah saldo akun **aktif**; saldo dihitung lokal dari transaksi (lihat "Akun S2" di akhir bagian ini), bukan lagi `openingBalance`.
 - **Offline (A-11): baca-saja dari cache, mutasi dinonaktifkan.**
   - Setiap GET sukses mengganti isi store `accounts` (`replaceAll`); gagal menulis cache tidak menggagalkan tampilan.
   - `fetchAccounts` membaca cache bila `navigator.onLine === false` **atau** request tidak mendapat respons terstruktur (`ApiError.isNetworkError()`). Error terstruktur (4xx/5xx) dilempar dan tampil sebagai state error dengan "Coba lagi", bukan diam-diam diganti cache.
@@ -437,10 +437,22 @@ Inti produk (PRD §8): **B_h hari ini adalah angka terbesar di layar**, berwarna
   - Setelah mutasi sukses, respons server disisipkan ke cache query (`setQueryData`) dan IndexedDB (`put`); tidak ada GET ulang.
 - **Form:** nama (1–50, di-trim), tipe (`SegmentedControl` tunai/bank/e-wallet), saldo awal (`RupiahInput`, integer ≥ 0), ikon (radio grid `IconPicker`).
   - Ikon form baru mengikuti tipe sampai pengguna memilih ikon sendiri.
-  - `PATCH` hanya mengirim field yang berubah (`diffAccount`); tanpa perubahan, form menutup tanpa request. Penting untuk S2, saat `openingBalance` mungkin dikunci setelah ada transaksi.
+  - `PATCH` hanya mengirim field yang berubah (`diffAccount`); tanpa perubahan, form menutup tanpa request. Saldo awal tetap bisa diubah setelah ada transaksi (D-34); petunjuk di form menyarankan "Koreksi saldo".
   - Error server dipetakan per field lewat `attr` + peta `src/lib/errors` (mis. 409 `accountNameTaken` di `name`); sisanya pesan umum.
-- **Arsip:** dari form ubah, "Arsipkan akun" / "Buka arsip" membuka `ConfirmDialog`, lalu `PATCH { archived }`. Akun arsip tidak dijumlahkan di total dan tersembunyi sampai toggle "Tampilkan diarsipkan (n)" dinyalakan. **Tidak ada tombol hapus** (K-3); `DELETE /accounts/:id` dan 409 menyusul di S2.
+- **Arsip:** dari form ubah, "Arsipkan akun" / "Buka arsip" membuka `ConfirmDialog`, lalu `PATCH { archived }`. Akun arsip tidak dijumlahkan di total dan tersembunyi sampai toggle "Tampilkan diarsipkan (n)" dinyalakan. Hapus akun permanen ada di form ubah (lihat "Akun S2"); arsip tetap jalur untuk akun yang punya transaksi.
 - **Set ikon** (`ACCOUNT_ICONS`): `wallet`, `cash`, `bank`, `card`, `ewallet`, `coins`, `safe`, `briefcase`, `home`, `chart`. Nilai `key` tersimpan di server (`AccountDto.icon`, pola `^[a-z0-9-]{1,32}$`), jadi **jangan mengubah atau menghapus key yang ada**; hanya boleh menambah. Key tak dikenal digambar sebagai ikon dompet. `icons.test.tsx` menjaga keunikan dan kecocokan pola BE.
+
+#### Akun S2: saldo lokal, koreksi saldo, transfer, hapus akun (F04-3/4/5)
+
+- **Saldo (`src/lib/accounts/balances.ts`):**
+  - `resolveBalances(accounts, rows, initialPulled)` (murni): bila `initialPulled` (kv `sync.transactions.initialPulled`) dan daftar transaksi sudah terbaca, saldo = `accountBalances` (§4.10, cermin + overlay outbox, jadi ikut transaksi yang belum tersinkron). Selain itu `AccountDto.balance` dari server (cermin belum lengkap, jadi tidak dipakai).
+  - Hook: `useInitialPulled()` (baca kv, diperbarui saat `kv` berubah) dan `useAccountBalances(accounts)` (+ `useTransactionsView()`). Layar Akun memakainya untuk baris, total saldo, panel detail, dan koreksi saldo. Saldo berubah seketika setelah mencatat tanpa jaringan.
+- **Panel akun:** mengetuk baris membuka `AccountDetailSheet` (saldo, "Koreksi saldo", "Ubah akun"). Baris selalu bisa diketuk karena koreksi saldo berjalan offline; "Ubah akun" (form ubah/arsip/hapus) tetap butuh `online && source === 'network'` (A-11). Halaman memegang satu `Panel` aktif (`detail | form | adjust | transfer`); akun dirujuk lewat id agar saldo di panel hidup.
+- **Koreksi saldo (`adjustment.ts`, `AdjustBalanceSheet`):** pengguna mengetik saldo nyata (papan angka); `planAdjustment(tercatat, nyata)` → `income` bila nyata lebih besar, `expense` bila lebih kecil, nominal = selisih mutlak, `null` bila sama. `recordAdjustment` menulis satu transaksi `source: 'adjustment'` (tanpa kategori/tujuan, `note: 'Koreksi saldo'`, `occurredOn` = hari ini di zona waktu sesi) lewat `recordTransaction` (outbox, offline). Papan angka menyatakan 0 sebagai `null`, jadi sheet membedakan "belum diisi" dari "saldo 0" lewat flag `touched`. Penyesuaian tidak masuk U (D-10).
+- **Transfer (`src/components/transactions/transfer-form.tsx`, `transfer-values.ts`; `TransferSheet`):** `TransferForm` presentasional (dari, ke, nominal lewat `AmountDisplay` + `RupiahKeypad`, tanggal + catatan dilipat di "Detail"). Dua akun aktif → tujuan terisi otomatis; akun asal tidak ditawarkan sebagai tujuan; mengganti asal ke akun yang sudah jadi tujuan mengosongkan tujuan. `validateTransferForm` → `TransactionDraft` `type: 'transfer'`, `source: 'manual'`, `categoryId: null` (sisi klien dari `transferInvalid`). `onSubmit` menerima draf tanpa `occurredAt`; `TransferSheet` memanggil `recordTransaction` (outbox, offline) dan menutup sheet; kegagalan menulis ke IndexedDB tampil lewat prop `error`. Tombol "Transfer antar akun" nonaktif bila akun aktif < 2. `TransferForm` belum diekspor dari `components/transactions/index.ts`; impor langsung dari `transfer-form`.
+- **Hapus akun (F04-5):** `deleteAccount` → `DELETE /accounts/:id` (204), `useDeleteAccount` (hapus dari snapshot query dan cache IndexedDB). Tombol "Hapus akun" ada di bawah "Arsipkan akun" pada form ubah, dengan `ConfirmDialog` destruktif. Nonaktif bila offline atau ada operasi outbox yang merujuk akun (`listLocallyReferencedAccountIds`: operasi terbuka dan `conflict`/`rejected` yang belum ditutup, akun asal maupun tujuan; hook `useLocallyReferencedAccountIds`, nonaktif selama masih dibaca). **409 `accountHasTransactions`** → pesan "Akun punya transaksi, arsipkan saja." di bawah tombol; jalur arsip yang ada tetap dipakai. Error lain lewat `toAccountFormErrors`. Karena tombstone transaksi disimpan permanen (A-23), akun yang pernah bertransaksi selalu menjawab 409; hapus hanya berhasil untuk akun yang belum pernah dipakai.
+- **`today.ts` (`lib/accounts`):** `localDateIn(timeZone, now)` dan `resolveTimeZone` (zona sesi, bila kosong zona perangkat). `localDateIn` sama dengan `lib/daily-limit/today.ts` (§7.5.1); satukan saat integrasi.
+- **Tes:** `test/lib/accounts/{balances,adjustment,local-references,api}.test.ts`, `test/components/transactions/transfer-{values,form}.test.ts(x)`, `test/routes/accounts/accounts-page.test.tsx` (saldo lokal, koreksi offline, transfer offline, hapus 204/409/404/terkunci). Event `offline` membuat `onlineManager` TanStack menahan mutasi tes berikutnya; `afterEach` memanggil `onlineManager.setOnline(true)`.
 
 ### 7.7 Layar kategori (`/categories`, F06)
 
@@ -451,7 +463,7 @@ Inti produk (PRD §8): **B_h hari ini adalah angka terbesar di layar**, berwarna
   - `networkMode: 'always'` dan `retry: false` agar fungsi query jalan saat `navigator.onLine === false` dan kegagalan jaringan tidak diulang tiga kali. Saat koneksi kembali sementara data masih dari cache, daftar diambil ulang otomatis.
   - Mutasi tidak diantrekan: kegagalan jaringan tampil sebagai pesan di sheet. Sukses → respons ditulis ke IndexedDB dan cache query, tanpa GET ulang.
 - **`kind` dan batas harian (BR-2):** daftar dibagi "Fleksibel" (dihitung dalam batas harian) dan "Tetap" (tagihan rutin, tidak dihitung), masing-masing dengan kalimat bantu yang juga muncul di form. BE menyemai 11 kategori bawaan saat registrasi (6 fleksibel, 5 tetap, D-23).
-- **Jatah bulanan** (`monthlyLimit`) opsional untuk kedua jenis: kosong dikirim `null`, harus integer ≥ 1. Validasi Σ jatah ≤ F baru di Sprint 2 (D-11).
+- **Jatah bulanan** (`monthlyLimit`) opsional untuk kedua jenis: kosong dikirim `null`, harus integer ≥ 1. Sejak Sprint 2 nilai ini adalah **jatah default untuk periode berikutnya** (D-11); jatah periode berjalan diatur di layar Anggaran (§7.14). Validasi Σ jatah ≤ F ada di layar Anggaran.
 - **Ubah:** `PATCH` hanya berisi field yang berubah; tanpa perubahan, sheet menutup tanpa API.
 - **Error:** 409 `categoryNameTaken` → field nama (walau `attr` kosong); error validasi BE dipetakan per field lewat `src/lib/errors/map.ts`; jaringan → `NETWORK_ERROR_MESSAGE`. Keadaan kosong (akun lama/uji tanpa kategori) → `EmptyState` dengan aksi tambah.
 
@@ -536,9 +548,91 @@ Fungsi murni di folder yang sama (diekspor lewat `index.ts`):
 `context` pratinjau: `{ income, fixedTotal, today, periodStartDay }`. `today` dikirim dari luar
 (engine tanpa jam sistem), dihitung dari zona waktu sesi.
 
-Catatan kontrak: BE memformat error validasi bersarang `fixedItems` dengan `attr = "fixedItems"`
-saja (tanpa indeks), jadi error server untuk daftar tagihan masuk ke `errors.form`; error per baris
-hanya berasal dari validasi klien.
+Catatan kontrak: BE memformat error validasi butir tagihan dengan `attr` berindeks
+(`fixedItems[i].field`, indeks mengacu ke urutan kiriman). `mapBudgetError` (§5.1) mengubahnya
+menjadi kunci `fixedItems[i][field]` untuk prop `errors` editor; error `fixedItems` tanpa indeks
+(total di atas safe integer) menjadi `fixedItemsTotal`.
+
+### 7.11 Layar Riwayat transaksi (`/transactions`, F05-5, `src/routes/(authenticated)/transactions/`)
+
+| File (`-components/`)   | Isi                                                                                                              |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `transactions-page.tsx` | Halaman: filter, daftar per hari, state kosong/memuat/galat/offline, "Tampilkan lebih banyak", aksi panel baris. |
+| `transaction-row.tsx`   | Satu baris (`ListItem` + `SyncStateBadge`) dan panel tindakan `conflict`/`rejected` sebagai `<li>` tersendiri.   |
+| `transaction-sheet.tsx` | Sheet ubah (`TransactionForm` dengan `initial`) dan hapus (`ConfirmDialog`); ringkasan baca-saja untuk transfer. |
+| `history-values.ts`     | Murni: `groupByDay`, `takeDays`, `dayLabel`, `todayIn`, `formInitialOf`, `rowTitle`, `rowSubtitle`.              |
+
+- **Data:** `useTransactionsView(filter)` (cermin + overlay outbox, `networkMode: 'always'`) sehingga layar bekerja penuh offline. Akun dan kategori dari `useAccounts()`/`useCategories()` (cache perangkat saat offline); hanya dipakai untuk nama, filter, dan form.
+- **Daftar:** per `occurredOn` (urutan dari `listTransactionsView`), header "Hari ini/Kemarin/Sen, 14 Des 2026" + "Keluar Rp …". Total keluar = pengeluaran **manual** hari itu, memakai aturan hitung yang sama dengan saldo/U (`deletedAt === null` dan (`onServer` atau `pending`)); pemasukan, transfer, penyesuaian, tombstone, dan `rejected` yang tak pernah sampai ke server tidak dihitung. "Hari ini" dari zona waktu sesi (`user.timezone`, `toLocalDate` engine).
+- **Filter:** akun (cocok `accountId`/`toAccountId`) dan kategori, lewat `TransactionFilter` di klien (IndexedDB), state lokal halaman. Daftar dipotong per hari utuh, 100 baris per tahap.
+- **Ubah:** ketuk baris → `TransactionSheet` → `editTransaction(id, input)`. `onSubmit` form tidak melempar: galat repositori jadi pesan di form, sheet tetap terbuka. Hapus: `ConfirmDialog` → `deleteTransaction(id)`. Transfer dan penyesuaian saldo (belum ditangani `TransactionForm`) tampil sebagai ringkasan baca-saja yang masih bisa dihapus.
+- **Status per baris:** `SyncStateBadge` (`pending` "Belum tersinkron", `conflict` "Bentrok", `rejected` "Ditolak"; `synced` tanpa lencana).
+- **Tindakan `conflict`/`rejected`** (panel di bawah baris):
+  - `conflict` (edit kalah): "Diubah di perangkat lain; versi server dipakai." + **Terima versi server** (`discardOperation(clientId)`). Bila baris sudah dihapus di perangkat lain: "Dihapus di perangkat lain; perubahanmu tidak dipakai." + **Tutup**; baris tombstone tidak bisa dibuka.
+  - `rejected`: pesan = `operation.lastError` (sudah dipetakan dari kode server oleh `pushTransactions`). **Perbaiki** membuka form berisi perubahan yang ditolak (`operation.data`) dan menyimpannya lewat `editTransaction` (operasi baru; catatan lama ditutup oleh repositori). Untuk `delete` yang ditolak: **Coba lagi** (`deleteTransaction`). **Buang** = `discardOperation`. Transfer/penyesuaian yang ditolak hanya bisa **Buang**.
+- **Offline:** catatan "Kamu sedang offline…" (`useOnlineStatus`); membaca, mengubah, menghapus tetap jalan dari perangkat dan antre.
+- **Belum ada:** entri navigasi bawah "Riwayat" dan tautan masuk (K-12), ditambahkan subtask integrasi bersama `routeTree.gen.ts`.
+
+### 7.12 Onboarding (`/onboarding`, `src/routes/(authenticated)/onboarding`, `src/lib/onboarding`, F02)
+
+- **Alur** (`OnboardingFlow`): 4 langkah + ringkasan. Setiap langkah menyimpan saat "Lanjut"; "Lewati" ada di semua langkah (langkah 1 dilewati → ringkasan menyatakan B_h belum tersedia, F02-4).
+  1. `PUT /budgets/current { income }` (`IncomeForm`, wajib ≥ Rp 1 bila "Lanjut").
+  2. `PUT /budgets/current { fixedItems }` (`FixedItemsEditor`, saran = kategori `fixed`, D-23). Dilewati bila daftar sama dengan server (`fixedItemsSignature`, tidak peduli urutan karena server mengurutkan ulang). Error server berindeks dipetakan ke baris isian (`toFixedItemsErrors`).
+  3. `POST /goals` target tabungan utama (`isPrimary: true`) lewat `GoalForm` (`lockType`), atau `PATCH` bila target tabungan aktif sudah ada (`diffGoal`). BR-5 ditolak di klien (`validateGoalForm`) dan server (`goalUnrealistic`).
+  4. Akun saldo awal (`AccountRowsEditor`; saran "Tunai", "Rekening bank"): `POST /accounts` baris baru, `PATCH` baris lama yang berubah. Baris disimpan satu per satu; yang gagal dilaporkan per baris, yang berhasil memegang `source` sehingga mengulang tidak membuat akun ganda (`saveAccountRows`).
+- **Ringkasan**: `buildOnboardingSummary` → `previewOnboarding` (F, S, B_h hari ini, `rejected`/`maxRealistic`). "Mulai" dan tombol Tutup (langkah 1) menulis kv `onboarding.dismissed = true` lalu `navigate('/', { replace: true })`.
+- **Melanjutkan (A-29)**: titik awal = langkah pertama yang datanya kosong, diturunkan dari server (`deriveOnboardingProgress`: income terisi, ada `fixedItems`, ada target tabungan aktif, ada akun aktif); semua terisi → ringkasan. Penanda kv hanya menghentikan pembukaan otomatis; kartu lanjutkan tetap tampil sampai pemasukan terisi (D-33).
+- **Online-saja (A-14)**: bila offline/data dari cache saat dibuka, tampil "Butuh koneksi internet" (tanpa menulis penanda). Setelah alur terbuka, putus jaringan tidak membuang isian; tombol simpan menampilkan galat jaringan.
+- **`OnboardingContinueCard`** (`-components/continue-card.tsx`): kartu mandiri untuk Beranda; `null` bila belum dimuat atau pemasukan sudah terisi. Memakai `useOnboardingData()` (`useBudget` + `useGoals` + `useAccounts`).
+- Rute `/onboarding` tanpa search param. Tanggal hari ini memakai zona waktu pengguna (`lib/onboarding/today.ts` → `toLocalDate` engine).
+- **Beranda:** auto-buka dan kartu ajakan di Beranda dijelaskan di §7.5. Kartu Beranda memakai `NoIncomeCard` sendiri; `OnboardingContinueCard` di atas belum dipasang di Beranda dan menduplikasi teksnya, jadi pilih salah satu saat integrasi.
+
+### 7.13 Layar Target (`/goals`, F03, `src/routes/(authenticated)/goals/`)
+
+Rute `/goals` (terproteksi). Daftar dan mutasi memakai `useGoals`, `useSaveGoal`, `useArchiveGoal`,
+`useDeleteGoal` (`src/lib/goals`); pratinjau form memakai `useBudget` untuk P dan T.
+
+- **Daftar:** target aktif (utama di depan) dan toggle "Tampilkan diarsipkan". Kartu menampilkan
+  progres % + bilah, `monthlyNeed`, `estimatedDate` ("Belum cukup data" bila `null`, A-19), tanda
+  "Utama". Batas belanja: progres boleh > 100% (A-27), badge "Waspada" (>= 80%) / "Melewati batas".
+- **Batas 3 aktif (F03-3):** tombol "Tambah target" nonaktif + catatan bila 3 aktif; "Buka arsip"
+  nonaktif pada kondisi yang sama. 409 `goalLimitReached` dari server tetap dipetakan ke pesan form
+  / peringatan halaman (daftar bisa usang di tab lain).
+- **Form:** `GoalForm` (FE-6) di bottom sheet. Tambah: `validateGoalForm` (termasuk BR-5 klien:
+  "Maksimal Rp ... per bulan"), POST. Ubah: tipe terkunci, hanya field yang berubah dikirim (PATCH).
+  Tenggat yang sudah lewat setelah target dibuat (A-21) tidak memblokir perubahan lain: selama
+  tenggat tidak diubah, "hari ini" untuk validasi diganti tanggal tenggat (`editContext`).
+  Error server per `attr` lewat `mapGoalError`.
+- **Aksi:** "Jadikan utama" (`PATCH {isPrimary: true}`, server menurunkan yang lama atomik),
+  "Catat setoran" (`savedAmount` baru = terkumpul + setoran; S terkunci per periode sehingga batas
+  harian periode ini tidak berubah, K-6), arsip dan hapus (dengan konfirmasi) dari sheet ubah,
+  buka arsip dan hapus langsung di kartu arsip.
+- **Offline / cache (A-14):** semua mutasi nonaktif saat `readOnly` (offline atau data dari cache);
+  daftar tetap terbaca dari store `goals`.
+- `today` pratinjau = hari ini di zona waktu pengguna (`toLocalDate` engine, `user.timezone`),
+  `periodStartDay` dari `user`.
+
+Navigasi "Target" dan `routeTree.gen.ts` menyusul di subtask integrasi (K-12). Kode error BE-8 baru (`deadlineNotAllowed`, `goalArchived`, `goalPrimaryConflict`) ditampilkan lewat `detail` server (§5.1).
+
+### 7.14 Layar anggaran dan amplop (`/budget`, F02-5, F06-3, F06-5)
+
+- **Rute** `src/routes/(authenticated)/budget/index.tsx` (+ `-components/`). Tidak ada fungsi `lib` baru: data dari `useBudget`, `useSaveBudget`, `useSetAllocation`, `useMoveAllocation` (§5.1), `useCategories`, `useGoals`, `useTransactionsView`.
+- **Isi layar** (atas ke bawah): periode (`1 Des – 31 Des 2026 · 31 hari`, lencana "Periode transisi"), `BudgetSummaryCard` (F, B_h, status D-02), "Periode ini" (pemasukan, tagihan tetap, tabungan S), "Amplop" (jatah per kategori fleksibel).
+- **B_h** = `computeDailyLimitView` dengan U dari `flexibleSpending(rows, categories, { periodStart, today })` (cermin + overlay outbox, jadi transaksi yang belum tersinkron ikut). Kartu menampilkan skeleton sampai transaksi dan kategori terbaca. Kategori gagal dimuat: B_h `–`, F tetap tampil. `today` dari `toLocalDate` memakai zona waktu sesi.
+- **F untuk tampilan** = `remainingPeriod` dari `computeDailyLimitView` tanpa pengeluaran (sama dengan `flexibleFund` server pada periode berjalan; pada proyeksi, F dihitung ulang). Tidak ada rumus F/S ganda di layar. S proyeksi = `savingsNeed` target tabungan utama hari ini (D-31), 0 untuk batas belanja.
+- **Periode:** `resolveBudgetPeriod` (periode server, atau proyeksi `periodAfter`/`periodFor` saat offline lewat akhir periode, §3.5). "Periode transisi" bila `periodFor(awal periode)` berbeda dari periode yang ditampilkan (tanggal mulai periode diganti, D-32).
+- **Proyeksi offline:** bagian "Periode berikutnya" + catatan "belum dibuat di server". Jatah yang tampil = jatah default kategori fleksibel aktif (`monthlyLimit`, sama seperti salinan server D-11), baca-saja, tanpa pindah jatah.
+- **Edit "Periode ini"** lewat sheet: `IncomeForm` (hanya `income` dikirim; kosong ditolak, Rp 0 boleh; tanpa perubahan tidak memanggil API) dan `FixedItemsEditor` (seluruh daftar dikirim, `validateFixedItems`; error server `fixedItems[i].field` dipetakan ke baris lewat indeks kiriman). Tanpa anggaran sama sekali: ajakan "Isi pemasukan" yang membuat periode lewat `PUT /budgets/current`.
+- **Amplop:**
+  - Baris = kategori fleksibel aktif + kategori lain yang masih memegang jatah (diarsipkan / berganti jadi tetap, A-17). Yang berganti jadi tetap hanya bisa dilepas jatahnya.
+  - Ringkasan "Dana fleksibel / Sudah dijatah / Belum dijatah atau Kelebihan".
+  - Peringatan `overAllocated` (Σ jatah > max(F, 0)) berupa catatan, tidak memblokir pencatatan.
+  - Atur jatah: validasi klien meniru server (`allocationCeiling`): kenaikan jatah tidak boleh membuat Σ > max(F, 0) (pesan `allocationExceedsFund` + "Maksimal Rp …"); menurunkan atau mempertahankan jatah selalu boleh walau `overAllocated`. Kosong/0 ditolak; "Hapus jatah" mengirim `amount: null`. Galat server per `attr` (`amount`, `categoryId`, `fromCategoryId`, `toCategoryId`) lewat `mapEnvelopeError`.
+  - "Pindahkan jatah": dari (jatah > 0), ke (fleksibel aktif selain asal), jumlah ≤ jatah asal. Σ tidak berubah.
+  - Pemasukan belum diisi: jatah tidak bisa diatur (`incomeRequired`).
+- **Offline (A-14):** `useBudget().readOnly` (offline atau data dari cache kv): semua baris tidak bisa diketuk, tombol "Pindahkan jatah" nonaktif, catatan "Mode baca-saja". Kembali online: data server menggantikan cache otomatis.
+- **Teks kategori (D-11):** hint jatah di form kategori dan subjudul baris kategori kini "Jatah default untuk periode berikutnya" (jatah periode ini diatur di Anggaran).
+- **Tes:** `test/routes/budget/` (`envelopes`, `budget-view`, `budget-page`). Tes halaman memetakan `toLocalDate` ke 2026-11-10 lewat `jest.mock`.
 
 ## 8. Verifikasi manual terhadap API nyata
 
