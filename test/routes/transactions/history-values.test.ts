@@ -33,9 +33,10 @@ describe('history-values', () => {
       ])
     })
 
-    it('total keluar hanya pengeluaran manual yang dihitung server/antrean', () => {
+    it('total keluar hanya pengeluaran manual/berulang yang dihitung server/antrean', () => {
       const [group] = groupByDay([
         makeRow({ id: 'expense', amount: 10_000 }),
+        makeRow({ id: 'recurring', source: 'recurring', amount: 3_000 }),
         makeRow({ id: 'pending', amount: 2_000, syncState: 'pending' }),
         makeRow({
           id: 'income',
@@ -65,7 +66,7 @@ describe('history-values', () => {
         }),
       ])
 
-      expect(group.outflow).toBe(12_000)
+      expect(group.outflow).toBe(15_000)
     })
   })
 
@@ -100,6 +101,23 @@ describe('history-values', () => {
         occurredAt: '2026-12-21T10:00:00+07:00',
         note: 'bakso',
       })
+    })
+
+    it('transaksi berulang bisa diubah lewat form seperti manual', () => {
+      expect(
+        formInitialOf(
+          makeTransactionInput({ source: 'recurring', note: 'Listrik' }),
+        ),
+      ).toMatchObject({ type: 'expense', categoryId: 'cat-1', note: 'Listrik' })
+      expect(
+        formInitialOf(
+          makeTransactionInput({
+            source: 'recurring',
+            type: 'income',
+            categoryId: null,
+          }),
+        ),
+      ).toMatchObject({ type: 'income', categoryId: null })
     })
 
     it('transfer dan penyesuaian saldo belum bisa lewat form', () => {
@@ -152,6 +170,13 @@ describe('history-values', () => {
         ),
       ).toBe('Dompet → BCA')
       expect(rowSubtitle(makeTransactionInput(), new Map())).toBe('')
+    })
+
+    it('transaksi berulang: judul kategori, subjudul ditandai "Berulang"', () => {
+      const row = makeTransactionInput({ source: 'recurring', note: 'Listrik' })
+
+      expect(rowTitle(row, categories)).toBe('Makan')
+      expect(rowSubtitle(row, accounts)).toBe('Dompet · Berulang · Listrik')
     })
   })
 })

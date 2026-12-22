@@ -30,7 +30,10 @@ export function dayLabel(date: LocalDate, today: LocalDate): string {
 export type DayGroup = {
   date: LocalDate
   rows: TransactionRow[]
-  /** Total pengeluaran manual hari itu (transfer dan penyesuaian tidak dihitung). */
+  /**
+   * Total pengeluaran hari itu, manual dan berulang (transfer dan penyesuaian
+   * tidak dihitung).
+   */
   outflow: number
 }
 
@@ -39,7 +42,7 @@ export type DayGroup = {
 function countsAsOutflow(row: TransactionRow) {
   return (
     row.type === 'expense' &&
-    row.source === 'manual' &&
+    row.source !== 'adjustment' &&
     row.deletedAt === null &&
     (row.onServer || row.syncState === 'pending')
   )
@@ -87,12 +90,13 @@ export function takeDays(
 
 /**
  * Isi awal `TransactionForm`. `null` untuk transfer dan penyesuaian saldo:
- * form belum menanganinya.
+ * form belum menanganinya. Transaksi berulang (hasil worker) diubah lewat form
+ * yang sama; repositori tetap mengirim `source: 'recurring'` (kontrak §4 sprint3).
  */
 export function formInitialOf(
   data: TransactionInput,
 ): TransactionFormInitial | null {
-  if (data.source !== 'manual' || data.type === 'transfer') return null
+  if (data.source === 'adjustment' || data.type === 'transfer') return null
 
   return {
     type: data.type,
@@ -119,7 +123,10 @@ export function rowTitle(
   )
 }
 
-/** Akun (transfer: `asal → tujuan`) dan catatan, dipisah titik tengah. */
+/**
+ * Akun (transfer: `asal → tujuan`), penanda `Berulang` untuk transaksi hasil
+ * aturan berulang, dan catatan, dipisah titik tengah.
+ */
 export function rowSubtitle(
   row: TransactionInput,
   accountNames: ReadonlyMap<string, string>,
@@ -128,7 +135,11 @@ export function rowSubtitle(
   const to =
     row.toAccountId === null ? undefined : accountNames.get(row.toAccountId)
 
-  return [from && to ? `${from} → ${to}` : from, row.note]
+  return [
+    from && to ? `${from} → ${to}` : from,
+    row.source === 'recurring' ? 'Berulang' : null,
+    row.note,
+  ]
     .filter(Boolean)
     .join(' · ')
 }

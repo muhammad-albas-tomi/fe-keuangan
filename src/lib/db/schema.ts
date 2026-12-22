@@ -75,6 +75,12 @@ export const SYNC_INITIAL_PULLED_KEY = 'sync.transactions.initialPulled'
 /** kv: `true` bila pengguna menutup onboarding di perangkat ini (A-29). */
 export const ONBOARDING_DISMISSED_KEY = 'onboarding.dismissed'
 
+/** kv: `RecurringRuleDto[]` terakhir dari server (cache baca-saja, A-S3-4). */
+export const RECURRING_LIST_KEY = 'recurring.list'
+
+/** kv: `DailyLimitDto` terakhir dari `GET /daily-limit` (cache baca-saja). */
+export const DAILY_LIMIT_SERVER_KEY = 'dailyLimit.server'
+
 export function upgradeSchema(
   db: IDBPDatabase<BatasHarianDB>,
   oldVersion: number,

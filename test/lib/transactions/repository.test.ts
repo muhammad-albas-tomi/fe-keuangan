@@ -297,6 +297,53 @@ describe('lib/transactions/repository', () => {
       ])
     })
 
+    it('source baris dikirim apa adanya (recurring, adjustment), bukan dari isian form', async () => {
+      await put(
+        'transactions',
+        makeTransaction({ id: 'rec-1', source: 'recurring', version: 3 }),
+      )
+      await put(
+        'transactions',
+        makeTransaction({
+          id: 'adj-1',
+          source: 'adjustment',
+          categoryId: null,
+          version: 2,
+        }),
+      )
+
+      // Form catat selalu membentuk `source: 'manual'`.
+      await editTransaction('rec-1', makeDraft({ amount: 2_000 }))
+      await editTransaction(
+        'adj-1',
+        makeDraft({ amount: 5_000, categoryId: null }),
+      )
+
+      expect(await listOpen()).toEqual([
+        expect.objectContaining({
+          id: 'rec-1',
+          baseVersion: 3,
+          data: expect.objectContaining({ source: 'recurring', amount: 2_000 }),
+        }),
+        expect.objectContaining({
+          id: 'adj-1',
+          baseVersion: 2,
+          data: expect.objectContaining({
+            source: 'adjustment',
+            amount: 5_000,
+          }),
+        }),
+      ])
+
+      // Edit kedua menimpa update pending; source tetap dari baris.
+      await editTransaction('rec-1', makeDraft({ amount: 3_000 }))
+
+      expect((await listOpen())[0]?.data).toMatchObject({
+        source: 'recurring',
+        amount: 3_000,
+      })
+    })
+
     it('mengedit create yang ditolak: dibuat ulang dengan id sama dan baseVersion null', async () => {
       const id = await recordTransaction(makeDraft({ amount: 1_000 }))
       const [create] = await allOperations()

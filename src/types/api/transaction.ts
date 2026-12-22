@@ -5,8 +5,10 @@ export type LocalDate = string
 
 export type TransactionType = 'expense' | 'income' | 'transfer'
 
-// 'recurring' ditambahkan di Sprint 3 (F08).
-export type TransactionSource = 'manual' | 'adjustment'
+// `recurring`: dibuat worker dari aturan berulang (F08, kontrak §3.1 sprint3).
+// Klien tidak boleh membuatnya (`sourceNotAllowed`); update wajib membawa
+// `source` baris di server apa adanya (`sourceImmutable`, kontrak §4 sprint3).
+export type TransactionSource = 'manual' | 'adjustment' | 'recurring'
 
 export type TransactionInput = {
   type: TransactionType
@@ -14,7 +16,7 @@ export type TransactionInput = {
   accountId: string
   // Wajib untuk transfer, null selain itu.
   toAccountId: string | null
-  // Expense manual: wajib. Income, transfer, adjustment: null (K-8).
+  // Expense manual/recurring: wajib. Income, transfer, adjustment: null (K-8).
   categoryId: string | null
   amount: number // 1..MAX_SAFE_INTEGER
   // Tanggal anggaran, sumber U (K-4).

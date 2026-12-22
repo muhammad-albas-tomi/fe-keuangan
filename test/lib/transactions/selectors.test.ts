@@ -168,6 +168,31 @@ describe('lib/transactions/selectors', () => {
       })
     })
 
+    it('pengeluaran berulang (hasil worker) menambah U seperti manual (BR-2)', () => {
+      const view = [
+        expense('r1', {
+          source: 'recurring',
+          occurredOn: '2026-12-20',
+          amount: 2_000,
+        }),
+        expense('r2', {
+          source: 'recurring',
+          occurredOn: '2026-12-21',
+          amount: 4_000,
+        }),
+        expense('r-fixed', {
+          source: 'recurring',
+          categoryId: 'fix',
+          occurredOn: '2026-12-21',
+        }),
+      ]
+
+      expect(flexibleSpending(view, categories, range)).toEqual({
+        spentBeforeToday: 2_000,
+        spentToday: 4_000,
+      })
+    })
+
     it('di luar periode (sebelum periodStart) dan besok tidak dihitung', () => {
       const view = [
         expense('a', { occurredOn: '2026-11-30' }),

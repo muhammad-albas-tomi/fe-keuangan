@@ -17,8 +17,14 @@ import { getTransactionRow } from './view'
 /** Isi form catat. `occurredAt` diisi repositori dari jam perangkat. */
 export type TransactionDraft = Omit<TransactionInput, 'occurredAt'>
 
-/** Isi form ubah. Tanpa `occurredAt`, urutan dalam hari tidak berubah. */
-export type TransactionEdit = TransactionDraft & { occurredAt?: string }
+/**
+ * Isi form ubah. Tanpa `occurredAt`, urutan dalam hari tidak berubah. Tanpa
+ * `source`: asal transaksi tidak bisa diubah (kontrak §4 sprint3,
+ * `sourceImmutable`), jadi selalu diambil dari baris yang diubah.
+ */
+export type TransactionEdit = Omit<TransactionDraft, 'source'> & {
+  occurredAt?: string
+}
 
 function toInput(
   draft: TransactionDraft,
@@ -70,8 +76,9 @@ export async function recordTransaction(
 /**
  * Mengubah transaksi dengan keadaan penuh. Penggabungan outbox mengikuti
  * §3.4: operasi `pending` ditimpa datanya; setelah operasi `sending` atau
- * tanpa operasi dibuat update baru. Melempar bila transaksi tidak ada atau
- * sudah dihapus.
+ * tanpa operasi dibuat update baru. `source` baris dikirim apa adanya
+ * (`manual`, `adjustment`, `recurring`), apa pun isi `edit`. Melempar bila
+ * transaksi tidak ada atau sudah dihapus.
  */
 export async function editTransaction(id: string, edit: TransactionEdit) {
   const row = await getTransactionRow(id)
@@ -80,7 +87,10 @@ export async function editTransaction(id: string, edit: TransactionEdit) {
     throw new Error(`Transaksi ${id} tidak ada atau sudah dihapus`)
   }
 
-  const data = toInput(edit, edit.occurredAt ?? row.occurredAt)
+  const data = toInput(
+    { ...edit, source: row.source },
+    edit.occurredAt ?? row.occurredAt,
+  )
   let open = await findOpenByEntityId(id)
 
   if (open?.status === 'pending') {

@@ -172,6 +172,13 @@ Tidak ada gerbang kunci di aplikasi (D-26); data lokal dan access token di memor
     | `sync.transactions.initialPulled` | `true` setelah pull awal selesai sampai `hasMore: false`        |
     | `onboarding.dismissed`            | `true` bila pengguna menutup onboarding di perangkat ini (A-29) |
 
+  - Kunci `kv` Sprint 3 (konstanta di `schema.ts`, tanpa menaikkan `DB_VERSION`; store `kv` sudah ada sejak v1):
+
+    | Kunci               | Konstanta                | Isi                                                                 |
+    | ------------------- | ------------------------ | ------------------------------------------------------------------- |
+    | `recurring.list`    | `RECURRING_LIST_KEY`     | `RecurringRuleDto[]` terakhir dari server (cache baca-saja, A-S3-4) |
+    | `dailyLimit.server` | `DAILY_LIMIT_SERVER_KEY` | `DailyLimitDto` terakhir dari `GET /daily-limit` (cache baca-saja)  |
+
   - Perubahan skema berikutnya: naikkan `DB_VERSION` dan tambahkan blok `if (oldVersion < N)` di `upgradeSchema`. Jangan mengubah blok lama.
 - **Koneksi** (`database.ts`): `getDb()` membuka satu koneksi per tab secara lazy. Saat tab lain menaikkan versi (`blocking`), koneksi dilepas. Saat koneksi ditutup paksa oleh browser (`terminated`), koneksi dibuka ulang di pemakaian berikutnya. Kegagalan buka tidak di-cache. `closeDb()` menutup koneksi.
 - **API store** (`stores.ts`):
@@ -280,9 +287,11 @@ Tidak ada gerbang kunci di aplikasi (D-26); data lokal dan access token di memor
 | Hapus | update `pending`          | update dibuang, diganti delete                                                         |
 | Hapus | `sending` / tanpa operasi | delete baru                                                                            |
 
+**`source` tidak bisa diubah (kontrak sprint3 §4).** `TransactionEdit` tidak membawa `source`; `editTransaction` selalu mengirim `source` baris yang diubah (cermin, atau data lokal untuk create yang belum sampai ke server), sehingga update baris `recurring` dan `adjustment` tidak ditolak `sourceImmutable` walau form catat membentuk `source: 'manual'`. Buat baru dari UI hanya `manual` (form catat, transfer) atau `adjustment` (koreksi saldo); `recurring` hanya dibuat worker BE (`sourceNotAllowed` bila klien mencobanya) dan masuk lewat pull biasa.
+
 Mengubah atau menghapus baris menutup catatan `conflict`/`rejected` miliknya (pengguna sudah menindaklanjuti). `editTransaction` melempar untuk id tak dikenal/sudah dihapus; `deleteTransaction` idempoten. Setiap tulis: `notifyDataChanged('outbox')` lalu `requestSync()`.
 
-**Saldo dan U lokal.** Baris dihitung bila `deletedAt === null` dan (`onServer` atau `syncState === 'pending'`), sehingga `rejected` yang tak pernah sampai ke server tidak ikut (server pun tidak menghitungnya). `kind` kategori yang berlaku sekarang dipakai untuk seluruh periode (A-17). Tabel kasus `test/lib/transactions/selectors.test.ts` sama dengan e2e BE-4/BE-6.
+**Saldo dan U lokal.** Baris dihitung bila `deletedAt === null` dan (`onServer` atau `syncState === 'pending'`), sehingga `rejected` yang tak pernah sampai ke server tidak ikut (server pun tidak menghitungnya). U = pengeluaran kategori fleksibel bersumber `manual` atau `recurring` (BR-2); `adjustment` tidak dihitung. `kind` kategori yang berlaku sekarang dipakai untuk seluruh periode (A-17). Tabel kasus `test/lib/transactions/selectors.test.ts` sama dengan e2e BE-4/BE-6.
 
 ### 4.11 Catatan tes IndexedDB dan sinkron
 
@@ -316,7 +325,12 @@ Mengubah atau menghapus baris menutup catatan `conflict`/`rejected` miliknya (pe
 
 ## 6. Kontrak API dan error
 
-- **Tipe kontrak** ada di `src/types/api/{auth,user,account,category,transaction,budget,goal,sync}.ts` dan wajib sama persis dengan kontrak BE (sprint1-breakdown §2.2, sprint2-breakdown §3.2). `UserDto` membawa `username` (D-25). Envelope sukses `Response<T>` / `ListResponse<T>` dan `ErrorResponse` ada di `src/types/response.ts`. `ErrorResponse.path` opsional karena cabang 400 LazyNest tidak mengirimnya.
+- **Tipe kontrak** ada di `src/types/api/{auth,user,account,category,transaction,budget,goal,sync,daily-limit,recurring}.ts` dan wajib sama persis dengan kontrak BE (sprint1-breakdown §2.2, sprint2-breakdown §3.2, `docs/contracts/sprint3.md`). `UserDto` membawa `username` (D-25). Envelope sukses `Response<T>` / `ListResponse<T>` dan `ErrorResponse` ada di `src/types/response.ts`. `ErrorResponse.path` opsional karena cabang 400 LazyNest tidak mengirimnya.
+- **Tipe Sprint 3:**
+  - `daily-limit.ts`: `DailyLimitDto` (`GET /daily-limit?date=`, `source: 'live' | 'snapshot'`), `DailyLimitParams`.
+  - `recurring.ts`: `RecurringFrequency`, `RecurringType` (`expense | income`), `RecurringRuleInput`, `RecurringRuleDto`, `RecurringRuleUpdateInput` (tanpa `type`, plus `paused`), `RecurringStatus`, `RecurringListParams`, `RecurringUpcomingDto`, `RecurringUpcomingParams`. FE tidak menghitung jadwal.
+  - `TransactionSource` = `'manual' | 'adjustment' | 'recurring'` (aturan kirim di §4.10). Di Riwayat, baris `recurring` diubah lewat form catat seperti manual, ditandai "Berulang" di subjudul, dan ikut total keluar harian; "terakhir dipakai" di Beranda tetap hanya dari baris `manual`.
+  - `UserDto.pendingTimezone?: PendingTimezone | null` (`{ timezone, effectiveOn }`, D-06). Opsional karena sesi/cache offline lama tidak membawanya; zona yang dipakai tetap `user.timezone`.
 - **Item error** (`ErrorItem`, `src/types/response.ts`; juga `SyncError` di `SyncResultDto.errors`): `{ code, detail, attr, meta? }` (kontrak `docs/contracts/sprint2-selisih-kontrak.md` §1). `meta: Record<string, number | string>` hanya ada bila error membawanya dan diteruskan apa adanya oleh `ApiError` (interceptor tidak membangun ulang item). Angka untuk UI diambil dari `meta`; teks `detail` **tidak boleh di-parse**. Pemakai saat ini: `goalUnrealistic` (400, `attr: targetAmount`) dengan `meta.maxRealistic` = `max(0, P − T)` dari engine server.
 - **`occurredAt` dari server** (`TransactionDto`, push dan pull sinkron) dikirim ber-offset zona profil pengguna (mis. `+07:00`), bukan `Z`; instannya sama dengan yang dikirim klien, offset perangkat asli tidak disimpan. Klien hanya membandingkan lewat `Date.parse`, jadi offset apa pun aman.
 - **`ApiError`** (`src/lib/errors/api-error.ts`) membungkus error axios:
@@ -326,7 +340,7 @@ Mengubah atau menghapus baris menutup catatan `conflict`/`rejected` miliknya (pe
   - `isServerError()` → status ≥ 500. `isNetworkError()` → tidak ada respons terstruktur (`type: 'network_error'` buatan FE).
   - `hasErrorCode(code)` hanya menerima `ErrorCode` dari katalog.
   - `getLocalizedMessages()` memakai `getErrorItemMessage` (lihat di bawah), jadi angka dari `meta` ikut tampil.
-- **Peta pesan** (`src/lib/errors/map.ts`): `errorMessages` memetakan katalog kode BE (§2.5) dan kode constraint class-validator (`isEmail`, `minLength`, `matches`, `isTimeZone`, dst.) ke pesan Bahasa Indonesia. Kode tak dikenal jatuh ke `detail` dari BE, lalu ke fallback. Kode baru di BE wajib ditambahkan di sini. Kode Sprint 2 (sprint2-breakdown §3.7: anggaran, target, amplop, dan per operasi sinkron) serta constraint `isDateString`, `isISO8601`, `isUUID`, `isArray`, `arrayMinSize`, `arrayMaxSize` sudah terdaftar.
+- **Peta pesan** (`src/lib/errors/map.ts`): `errorMessages` memetakan katalog kode BE (§2.5) dan kode constraint class-validator (`isEmail`, `minLength`, `matches`, `isTimeZone`, dst.) ke pesan Bahasa Indonesia. Kode tak dikenal jatuh ke `detail` dari BE, lalu ke fallback. Kode baru di BE wajib ditambahkan di sini. Kode Sprint 2 (sprint2-breakdown §3.7: anggaran, target, amplop, dan per operasi sinkron) serta constraint `isDateString`, `isISO8601`, `isUUID`, `isArray`, `arrayMinSize`, `arrayMaxSize` sudah terdaftar. Kode Sprint 3 (kontrak sprint3 §8): `dateInFuture`, `snapshotNotFound`, `startOnInPast`, `scheduleFieldInvalid`, `recurringLimitReached`, `recurringTypeImmutable`, `accountHasRecurringRules`, serta per operasi sinkron `sourceNotAllowed` dan `sourceImmutable`.
   - `getErrorItemMessage(item, fallback?)` = pesan kode seperti `getMessageByCode`, ditambah angka dari `meta` bila ada: `goalUnrealistic` dengan `meta.maxRealistic` (number) → pesan katalog + "Maksimal Rp … per bulan." (nilai server jadi sumber utama). Tanpa `meta` jatuh ke pesan katalog saja; pratinjau engine di form target tetap menampilkan maksimum hitungan klien bila klien sendiri menolak. Dipakai `ApiError.getLocalizedMessages`, `mapGoalError`, dan pesan `rejected` sinkron (`pushTransactions`).
 
 ## 7. Kerangka layar

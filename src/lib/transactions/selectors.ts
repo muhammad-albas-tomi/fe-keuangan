@@ -49,7 +49,8 @@ export function accountBalances(
 export type FlexibleSpending = { spentBeforeToday: number; spentToday: number }
 
 /**
- * U (F06-2, BR-2): pengeluaran manual kategori fleksibel. `spentBeforeToday` =
+ * U (F06-2, BR-2): pengeluaran kategori fleksibel, manual dan berulang
+ * (kontrak §4 sprint3); penyesuaian saldo tidak dihitung. `spentBeforeToday` =
  * `occurredOn ∈ [periodStart, today − 1]`, `spentToday` = `occurredOn = today`.
  * `kind` kategori yang berlaku sekarang dipakai untuk seluruh periode (A-17).
  */

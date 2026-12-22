@@ -1,9 +1,9 @@
 import type { ErrorMeta } from '#/types/response'
 import { formatRupiah } from '#/utils/rupiah'
 
-// Katalog kode error §2.5 sprint1-breakdown dan §3.7 sprint2-breakdown, plus
-// kode constraint class-validator (§2.1, §2.4) yang dikirim BE sebagai `code`
-// error validasi.
+// Katalog kode error §2.5 sprint1-breakdown, §3.7 sprint2-breakdown, dan §8
+// kontrak sprint3, plus kode constraint class-validator (§2.1, §2.4) yang
+// dikirim BE sebagai `code` error validasi.
 export const errorMessages = {
   invalidCredentials: 'Email/username atau kata sandi salah.',
   emailTaken: 'Email sudah terdaftar.',
@@ -46,6 +46,20 @@ export const errorMessages = {
   transferInvalid: 'Transfer butuh dua akun yang berbeda.',
   adjustmentInvalid: 'Penyesuaian saldo tidak valid.',
   occurredOnInFuture: 'Tanggal transaksi tidak boleh di masa depan.',
+  // Sprint 3 (§8).
+  dateInFuture: 'Tanggal tidak boleh di masa depan.',
+  snapshotNotFound: 'Belum ada catatan batas harian untuk tanggal ini.',
+  startOnInPast: 'Tanggal mulai tidak boleh sebelum hari ini.',
+  scheduleFieldInvalid:
+    'Jadwal tidak sesuai. Mingguan butuh hari, bulanan butuh tanggal.',
+  recurringLimitReached: 'Transaksi berulang sudah 50. Hapus satu aturan dulu.',
+  recurringTypeImmutable:
+    'Jenis transaksi berulang tidak bisa diubah. Hapus lalu buat aturan baru.',
+  accountHasRecurringRules:
+    'Akun tidak bisa dihapus karena dipakai transaksi berulang. Ubah atau hapus aturannya dulu.',
+  // Sprint 3, per operasi sinkron (§8).
+  sourceNotAllowed: 'Transaksi berulang hanya dibuat otomatis oleh aplikasi.',
+  sourceImmutable: 'Asal transaksi tidak bisa diubah.',
   isNotEmpty: 'Wajib diisi.',
   isString: 'Harus berupa teks.',
   isEmail: 'Format email tidak valid.',

@@ -5,7 +5,8 @@ import {
   isErrorCode,
 } from '#/lib/errors/map'
 
-// Katalog §2.5 sprint1-breakdown dan §3.7 sprint2-breakdown: setiap kode BE wajib punya pesan.
+// Katalog §2.5 sprint1-breakdown, §3.7 sprint2-breakdown, dan §8 sprint3:
+// setiap kode BE wajib punya pesan.
 const CONTRACT_CODES = [
   'invalidCredentials',
   'emailTaken',
@@ -57,6 +58,16 @@ const CONTRACT_CODES = [
   'isArray',
   'arrayMinSize',
   'arrayMaxSize',
+  // Sprint 3 (§8 kontrak sprint3).
+  'dateInFuture',
+  'snapshotNotFound',
+  'startOnInPast',
+  'scheduleFieldInvalid',
+  'recurringLimitReached',
+  'recurringTypeImmutable',
+  'accountHasRecurringRules',
+  'sourceNotAllowed',
+  'sourceImmutable',
 ]
 
 describe('errors/map', () => {
