@@ -1,4 +1,4 @@
-import type { ListResponse, Response } from '#/types/response'
+import type { ErrorMeta, ListResponse, Response } from '#/types/response'
 
 import type { TransactionDto, TransactionInput } from './transaction'
 
@@ -21,6 +21,7 @@ export type SyncError = {
   code: string
   detail: string
   attr: string | null
+  meta?: ErrorMeta
 }
 
 export type SyncResultDto = {

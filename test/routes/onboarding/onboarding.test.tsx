@@ -28,7 +28,7 @@ import { makeAccount } from '../../lib/accounts/fixtures'
 import { httpError, makeSession, ok } from '../../lib/auth/fixtures'
 import { makeBudget, requests, serve } from '../../lib/budgets/fixtures'
 import { makeCategory } from '../../lib/categories/fixtures'
-import { makeGoal } from '../../lib/goals/fixtures'
+import { goalUnrealisticError, makeGoal } from '../../lib/goals/fixtures'
 
 jest.mock('#/lib/daily-limit/today', () => ({
   ...jest.requireActual<object>('#/lib/daily-limit/today'),
@@ -43,6 +43,8 @@ type Server = {
   categories: CategoryDto[]
   /** POST akun dengan nama ini ditolak 409 satu kali. */
   rejectAccountName: string | null
+  /** Bila diisi, POST target ditolak 400 `goalUnrealistic` dengan meta ini. */
+  rejectGoalMaxRealistic: number | null
 }
 
 let server: Server
@@ -84,6 +86,7 @@ function startServer(initial: Partial<Server> = {}) {
       makeCategory({ id: 'c-makan', name: 'Makan', kind: 'flexible' }),
     ],
     rejectAccountName: null,
+    rejectGoalMaxRealistic: null,
     ...initial,
   }
 
@@ -121,6 +124,10 @@ function startServer(initial: Partial<Server> = {}) {
     },
     'GET /goals': (config) => list(config, server.goals),
     'POST /goals': (config) => {
+      if (server.rejectGoalMaxRealistic !== null) {
+        return goalUnrealisticError(config, server.rejectGoalMaxRealistic)
+      }
+
       const input = body(config)
       const goal = makeGoal({
         id: 'goal-new',
@@ -414,6 +421,30 @@ describe('onboarding — validasi dan galat', () => {
       await screen.findByText('Perkecil target atau perpanjang tenggat.'),
     ).toBeInTheDocument()
     expect(posts('POST', '/goals')).toHaveLength(0)
+  })
+
+  it('BR-5 dari server: pesan memakai meta.maxRealistic, langkah tidak berpindah', async () => {
+    const user = userEvent.setup()
+
+    // Pratinjau klien (P 8 jt, T 3 jt) meloloskan; server menolak dengan maksimum 750 rb.
+    startServer({ budget: makeBudget(), rejectGoalMaxRealistic: 750_000 })
+    await renderOnboarding()
+    await screen.findByRole('heading', { name: 'Punya target tabungan?' })
+    await user.type(screen.getByLabelText('Nama target'), 'Laptop')
+    await user.type(screen.getByLabelText('Jumlah target'), '3000000')
+    fireEvent.change(screen.getByLabelText('Tenggat'), {
+      target: { value: '2027-02-28' },
+    })
+    await user.click(next())
+
+    expect(
+      await screen.findByText(/Maksimal Rp\s750\.000 per bulan\./),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/9999999/)).not.toBeInTheDocument()
+    expect(posts('POST', '/goals')).toHaveLength(1)
+    expect(
+      screen.getByRole('heading', { name: 'Punya target tabungan?' }),
+    ).toBeInTheDocument()
   })
 
   it('langkah 4: satu akun ditolak, yang lain tersimpan, mengulang tidak membuat akun ganda', async () => {

@@ -3,7 +3,7 @@ import { authStore } from '#/lib/auth/store'
 import { notifyDataChanged } from '#/lib/db/changes'
 import type { OutboxResult } from '#/lib/db/outbox'
 import type { OutboxOperation } from '#/lib/db/schema'
-import { getMessageByCode } from '#/lib/errors/map'
+import { getErrorItemMessage } from '#/lib/errors/map'
 import type {
   SyncOperation,
   SyncPullParams,
@@ -69,7 +69,7 @@ export function toSyncOperation(operation: OutboxOperation): SyncOperation {
 function toOutboxResult(result: SyncResultDto): OutboxResult {
   const error = result.errors?.length
     ? result.errors
-        .map((item) => getMessageByCode(item.code, item.detail))
+        .map((item) => getErrorItemMessage(item, item.detail))
         .join(' ')
     : null
 

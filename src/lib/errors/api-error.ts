@@ -1,17 +1,13 @@
 import type { AxiosError } from 'axios'
 
-import type { ErrorResponse } from '#/types/response'
+import type { ErrorItem, ErrorResponse } from '#/types/response'
 
-import { getMessageByCode } from './map'
+import { getErrorItemMessage, getMessageByCode } from './map'
 import type { ErrorCode } from './map'
 
 export class ApiError extends Error {
   public readonly type: string
-  public readonly errors: Array<{
-    attr: string | null
-    detail: string | null
-    code: string | null
-  }>
+  public readonly errors: ErrorItem[]
   public readonly timestamp: string
   public readonly path?: string
   public readonly status?: number
@@ -130,7 +126,7 @@ export class ApiError extends Error {
     fallback: string = 'Terjadi kesalahan yang tidak diketahui.',
   ): string[] {
     return this.errors.map((error) =>
-      getMessageByCode(error.code, error.detail || fallback),
+      getErrorItemMessage(error, error.detail || fallback),
     )
   }
 

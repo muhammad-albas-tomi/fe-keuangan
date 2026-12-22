@@ -1,5 +1,6 @@
 import { NETWORK_ERROR_MESSAGE } from '#/lib/auth'
 import { ApiError, getMessageByCode } from '#/lib/errors/api-error'
+import { getErrorItemMessage } from '#/lib/errors/map'
 
 export type GoalField =
   'name' | 'targetAmount' | 'savedAmount' | 'deadline' | 'type'
@@ -16,7 +17,8 @@ const FIELDS = new Set<string>([
 
 /**
  * Memetakan error API target ke pesan per field. `goalUnrealistic` datang
- * dengan `attr: targetAmount`; `goalLimitReached` dan sisanya jadi pesan form.
+ * dengan `attr: targetAmount` dan `meta.maxRealistic` (jumlah maksimum dari
+ * server, sumber utama); `goalLimitReached` dan sisanya jadi pesan form.
  */
 export function mapGoalError(error: unknown): GoalFormErrors {
   if (!(error instanceof ApiError)) {
@@ -28,7 +30,7 @@ export function mapGoalError(error: unknown): GoalFormErrors {
   const result: GoalFormErrors = {}
 
   for (const item of error.errors) {
-    const message = getMessageByCode(item.code, item.detail ?? undefined)
+    const message = getErrorItemMessage(item, item.detail ?? undefined)
     const key =
       item.attr && FIELDS.has(item.attr) ? (item.attr as GoalField) : 'form'
 

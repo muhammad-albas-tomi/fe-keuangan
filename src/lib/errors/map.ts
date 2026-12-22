@@ -1,3 +1,6 @@
+import type { ErrorMeta } from '#/types/response'
+import { formatRupiah } from '#/utils/rupiah'
+
 // Katalog kode error §2.5 sprint1-breakdown dan §3.7 sprint2-breakdown, plus
 // kode constraint class-validator (§2.1, §2.4) yang dikirim BE sebagai `code`
 // error validasi.
@@ -77,4 +80,22 @@ export function getMessageByCode(
   fallback: string = DEFAULT_FALLBACK,
 ): string {
   return isErrorCode(code) ? errorMessages[code] : fallback
+}
+
+/**
+ * Pesan untuk satu item error API. Angka dari `meta` dilampirkan bila ada
+ * (kontrak sprint2-selisih §1); teks `detail` tidak pernah di-parse.
+ */
+export function getErrorItemMessage(
+  item: { code: unknown; meta?: ErrorMeta },
+  fallback: string = DEFAULT_FALLBACK,
+): string {
+  const message = getMessageByCode(item.code, fallback)
+  const maxRealistic = item.meta?.maxRealistic
+
+  if (item.code === 'goalUnrealistic' && typeof maxRealistic === 'number') {
+    return `${message} Maksimal ${formatRupiah(maxRealistic)} per bulan.`
+  }
+
+  return message
 }

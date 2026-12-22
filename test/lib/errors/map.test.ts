@@ -1,4 +1,9 @@
-import { getMessageByCode, isErrorCode } from '#/lib/errors/map'
+import {
+  errorMessages,
+  getErrorItemMessage,
+  getMessageByCode,
+  isErrorCode,
+} from '#/lib/errors/map'
 
 // Katalog §2.5 sprint1-breakdown dan §3.7 sprint2-breakdown: setiap kode BE wajib punya pesan.
 const CONTRACT_CODES = [
@@ -83,6 +88,46 @@ describe('errors/map', () => {
     expect(getMessageByCode('KODE_APA_AJA')).toBe(
       'Terjadi kesalahan. Silakan coba lagi.',
     )
+  })
+
+  describe('getErrorItemMessage', () => {
+    it('goalUnrealistic + meta.maxRealistic: pesan katalog + maksimum dari meta', () => {
+      expect(
+        getErrorItemMessage({
+          code: 'goalUnrealistic',
+          meta: { maxRealistic: 5_000_000 },
+        }),
+      ).toBe(
+        `${errorMessages.goalUnrealistic} Maksimal Rp\u00a05.000.000 per bulan.`,
+      )
+      expect(
+        getErrorItemMessage({
+          code: 'goalUnrealistic',
+          meta: { maxRealistic: 0 },
+        }),
+      ).toBe(`${errorMessages.goalUnrealistic} Maksimal Rp\u00a00 per bulan.`)
+    })
+
+    it('tanpa meta, meta bukan number, atau kode lain: sama dengan getMessageByCode', () => {
+      expect(getErrorItemMessage({ code: 'goalUnrealistic' })).toBe(
+        errorMessages.goalUnrealistic,
+      )
+      expect(
+        getErrorItemMessage({
+          code: 'goalUnrealistic',
+          meta: { maxRealistic: '5000000' },
+        }),
+      ).toBe(errorMessages.goalUnrealistic)
+      expect(
+        getErrorItemMessage({
+          code: 'goalLimitReached',
+          meta: { maxRealistic: 5_000_000 },
+        }),
+      ).toBe(errorMessages.goalLimitReached)
+      expect(getErrorItemMessage({ code: 'KODE_BARU' }, 'dari detail')).toBe(
+        'dari detail',
+      )
+    })
   })
 
   it('memakai fallback kustom untuk kode tidak valid', () => {

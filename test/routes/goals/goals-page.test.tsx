@@ -23,6 +23,7 @@ import type { GoalDto } from '#/types/api/goal'
 import { makeUser } from '../../lib/auth/fixtures'
 import { makeBudget } from '../../lib/budgets/fixtures'
 import {
+  goalUnrealisticError,
   httpError,
   item,
   list,
@@ -384,6 +385,27 @@ describe('GoalsPage: tambah target', () => {
         'Target aktif sudah 3. Arsipkan atau hapus satu target dulu.',
       ),
     ).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+
+  it('400 goalUnrealistic dari server: jumlah maksimum dari meta tampil di field target', async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+
+    // Klien (P 8 jt, T 3 jt) meloloskan 3 jt; server punya P − T terbaru 800 rb.
+    startServer([], {
+      'POST /goals': (config) => goalUnrealisticError(config, 800_000),
+    })
+    await renderPage()
+    await screen.findByText('Belum ada target')
+
+    const sheet = await fillSavings(user, '3000000', '2027-02-28')
+
+    await user.click(sheet.getByRole('button', { name: 'Simpan' }))
+
+    expect(
+      await sheet.findByText(/Maksimal Rp\s800\.000 per bulan\./),
+    ).toBeInTheDocument()
+    expect(sheet.queryByText(/9999999/)).not.toBeInTheDocument()
     expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 })

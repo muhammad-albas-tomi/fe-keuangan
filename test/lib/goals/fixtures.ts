@@ -1,6 +1,8 @@
+import { AxiosError } from 'axios'
 import type { InternalAxiosRequestConfig } from 'axios'
 
 import type { GoalDto } from '#/types/api/goal'
+import type { ErrorResponse } from '#/types/response'
 
 import { ok } from '../auth/fixtures'
 
@@ -28,6 +30,42 @@ export function list(config: InternalAxiosRequestConfig, data: GoalDto[]) {
     data,
     meta: { page: 1, totalPage: 1, totalData: data.length },
   })
+}
+
+/**
+ * 400 `goalUnrealistic` (BR-5) dari server. `detail` sengaja memuat angka lain
+ * agar tes membuktikan pesan memakai `meta.maxRealistic`, bukan isi `detail`.
+ */
+export function goalUnrealisticError(
+  config: InternalAxiosRequestConfig,
+  maxRealistic?: number,
+): AxiosError {
+  const data: ErrorResponse = {
+    type: 'validationError',
+    errors: [
+      {
+        code: 'goalUnrealistic',
+        detail: 'Target tidak realistis. Maksimal 9999999 per bulan.',
+        attr: 'targetAmount',
+        ...(maxRealistic === undefined ? {} : { meta: { maxRealistic } }),
+      },
+    ],
+    timestamp: '2026-12-21T03:00:00.000Z',
+  }
+
+  return new AxiosError(
+    'HTTP 400',
+    AxiosError.ERR_BAD_REQUEST,
+    config,
+    {},
+    {
+      status: 400,
+      statusText: '400',
+      headers: {},
+      config,
+      data,
+    },
+  )
 }
 
 export { httpError, networkError } from '../auth/fixtures'

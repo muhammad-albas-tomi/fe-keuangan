@@ -84,6 +84,27 @@ describe('ApiError', () => {
       expect(error.originalError).toBe(axiosError)
     })
 
+    it('meneruskan meta item error apa adanya dan memakainya di pesan terlokalisasi', () => {
+      const response = makeErrorResponse({
+        errors: [
+          {
+            attr: 'targetAmount',
+            detail: 'Maksimal 9999999 per bulan.',
+            code: 'goalUnrealistic',
+            meta: { maxRealistic: 5_000_000 },
+          },
+        ],
+      })
+      const error = ApiError.fromAxiosError(
+        makeAxiosError({ response: { status: 400, data: response } }),
+      )
+
+      expect(error.getFirstError()?.meta).toEqual({ maxRealistic: 5_000_000 })
+      expect(error.getFirstLocalizedMessage()).toMatch(
+        /Maksimal Rp\s5\.000\.000 per bulan\.$/,
+      )
+    })
+
     it('fallback ke network_error bila respons tidak terstruktur', () => {
       const axiosError = makeAxiosError({
         response: { status: 500, data: 'bukan objek error' },
