@@ -81,6 +81,15 @@ export const RECURRING_LIST_KEY = 'recurring.list'
 /** kv: `DailyLimitDto` terakhir dari `GET /daily-limit` (cache baca-saja). */
 export const DAILY_LIMIT_SERVER_KEY = 'dailyLimit.server'
 
+/** kv: `true` bila pengguna menutup spanduk "pasang aplikasi" di perangkat ini (NFR-PWA). */
+export const PWA_INSTALL_DISMISSED_KEY = 'pwa.installDismissed'
+
+/**
+ * kv: `LocalDate` kunjungan pertama di perangkat ini. Spanduk pasang hanya
+ * tampil pada kunjungan berulang, yaitu hari lokal setelah tanggal ini (NFR-PWA).
+ */
+export const PWA_FIRST_VISIT_KEY = 'pwa.firstVisitOn'
+
 export function upgradeSchema(
   db: IDBPDatabase<BatasHarianDB>,
   oldVersion: number,

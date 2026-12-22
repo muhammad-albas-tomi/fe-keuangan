@@ -1,9 +1,9 @@
 import type { ErrorMeta } from '#/types/response'
 import { formatRupiah } from '#/utils/rupiah'
 
-// Katalog kode error §2.5 sprint1-breakdown, §3.7 sprint2-breakdown, dan §8
-// kontrak sprint3, plus kode constraint class-validator (§2.1, §2.4) yang
-// dikirim BE sebagai `code` error validasi.
+// Katalog kode error §2.5 sprint1-breakdown, §3.7 sprint2-breakdown, §8
+// kontrak sprint3, dan §11 kontrak sprint4, plus kode constraint
+// class-validator (§2.1, §2.4) yang dikirim BE sebagai `code` error validasi.
 export const errorMessages = {
   invalidCredentials: 'Email/username atau kata sandi salah.',
   emailTaken: 'Email sudah terdaftar.',
@@ -60,6 +60,16 @@ export const errorMessages = {
   // Sprint 3, per operasi sinkron (§8).
   sourceNotAllowed: 'Transaksi berulang hanya dibuat otomatis oleh aplikasi.',
   sourceImmutable: 'Asal transaksi tidak bisa diubah.',
+  // Sprint 4 (§11).
+  pushEndpointNotAllowed:
+    'Layanan notifikasi peramban ini tidak didukung. Coba peramban lain.',
+  pushNotConfigured: 'Notifikasi belum tersedia. Coba lagi nanti.',
+  noPushSubscription:
+    'Belum ada perangkat yang mengaktifkan notifikasi. Aktifkan notifikasi dulu.',
+  dateRangeInvalid:
+    'Rentang tanggal tidak valid. Tanggal akhir tidak boleh sebelum tanggal awal, maksimal 366 hari.',
+  exportTooLarge:
+    'Data terlalu banyak untuk diekspor. Perkecil rentang tanggal.',
   isNotEmpty: 'Wajib diisi.',
   isString: 'Harus berupa teks.',
   isEmail: 'Format email tidak valid.',
