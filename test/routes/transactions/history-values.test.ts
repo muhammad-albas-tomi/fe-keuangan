@@ -5,22 +5,12 @@ import {
   rowSubtitle,
   rowTitle,
   takeDays,
-  todayIn,
 } from '#/routes/(authenticated)/transactions/-components/history-values'
 import type { DayGroup } from '#/routes/(authenticated)/transactions/-components/history-values'
 
 import { makeRow, makeTransactionInput } from '../../lib/transactions/fixtures'
 
 describe('history-values', () => {
-  describe('todayIn', () => {
-    it('memakai tanggal di zona waktu pengguna, bukan UTC', () => {
-      const instant = new Date('2026-12-21T18:00:00.000Z')
-
-      expect(todayIn('Asia/Jakarta', instant)).toBe('2026-12-22')
-      expect(todayIn('UTC', instant)).toBe('2026-12-21')
-    })
-  })
-
   describe('dayLabel', () => {
     it('Hari ini, Kemarin, lalu nama hari singkat', () => {
       expect(dayLabel('2026-12-21', '2026-12-21')).toBe('Hari ini, 21 Des 2026')

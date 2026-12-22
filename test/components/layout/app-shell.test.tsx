@@ -23,6 +23,21 @@ describe('AppShell', () => {
     expect(screen.getByRole('main')).toHaveTextContent('halaman /sign-in')
   })
 
+  it('menampilkan navigasi bawah, tetapi menyembunyikannya di onboarding', async () => {
+    const router = await renderInRouter(AppShell)
+
+    expect(
+      screen.getByRole('navigation', { name: 'Navigasi utama' }),
+    ).toBeInTheDocument()
+
+    await act(async () => {
+      await router.navigate({ to: '/onboarding' })
+    })
+
+    expect(screen.getByRole('main')).toHaveTextContent('halaman /onboarding')
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
+  })
+
   it('meminta penyimpanan persisten saat mount', async () => {
     await renderInRouter(AppShell)
 

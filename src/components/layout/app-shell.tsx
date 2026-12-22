@@ -1,4 +1,4 @@
-import { Outlet } from '@tanstack/react-router'
+import { Outlet, useLocation } from '@tanstack/react-router'
 import { useEffect } from 'react'
 
 import { OfflineBanner } from '#/components/pwa/offline-banner'
@@ -12,6 +12,11 @@ import { NAV_ITEMS } from './nav-items'
 // menghormati safe-area inset perangkat berponi/home indicator. Di layar
 // lebar, kolom krem berdiri di atas latar hijau tua.
 export function AppShell() {
+  // Onboarding adalah alur layar penuh (K-12): navigasi bawah disembunyikan.
+  const inOnboarding = useLocation({
+    select: (location) => /^\/onboarding(\/|$)/.test(location.pathname),
+  })
+
   useEffect(() => {
     void requestPersistentStorage()
   }, [])
@@ -27,9 +32,11 @@ export function AppShell() {
         <main className="flex flex-1 flex-col px-5 py-6">
           <Outlet />
         </main>
-        <div className="sticky bottom-0 bg-surface pb-[env(safe-area-inset-bottom)]">
-          <BottomNav items={NAV_ITEMS} />
-        </div>
+        {inOnboarding ? null : (
+          <div className="sticky bottom-0 bg-surface pb-[env(safe-area-inset-bottom)]">
+            <BottomNav items={NAV_ITEMS} />
+          </div>
+        )}
       </div>
     </div>
   )

@@ -9,6 +9,7 @@ import { useAuth } from '#/lib/auth/context'
 import { fetchProfile, profileQueryKey } from '#/lib/profile/api'
 
 import { DeleteAccountSection } from './-components/delete-account-section'
+import { ManageLinks } from './-components/manage-links'
 import { ProfileForm } from './-components/profile-form'
 import { SignOutSection } from './-components/sign-out-section'
 
@@ -54,6 +55,7 @@ function ProfilePage() {
         </p>
       )}
 
+      <ManageLinks />
       <ProfileForm online={online} user={user} />
       <SignOutSection online={online} />
       <DeleteAccountSection online={online} />

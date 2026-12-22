@@ -15,6 +15,7 @@ import {
   listOpen,
   markResult,
 } from '#/lib/db/outbox'
+import { localDateIn } from '#/lib/daily-limit/today'
 import { DB_NAME } from '#/lib/db/schema'
 import { putMany } from '#/lib/db/stores'
 import {
@@ -22,7 +23,6 @@ import {
   recordTransaction,
 } from '#/lib/transactions/repository'
 import { TransactionsPage } from '#/routes/(authenticated)/transactions/-components/transactions-page'
-import { todayIn } from '#/routes/(authenticated)/transactions/-components/history-values'
 import type { TransactionDto } from '#/types/api/transaction'
 
 import { makeSession } from '../../lib/auth/fixtures'
@@ -50,7 +50,7 @@ const categories = [
   makeCategory({ id: 'cat-3', name: 'Hiburan' }),
 ]
 
-const today = todayIn('Asia/Jakarta')
+const today = localDateIn('Asia/Jakarta', new Date())
 const yesterday = shiftLocalDate(today, -1)
 
 function mirror(overrides: Partial<TransactionDto>) {

@@ -6,6 +6,7 @@ import { useOnlineStatus } from '#/hooks/use-online-status'
 import { useAccounts } from '#/lib/accounts/queries'
 import { useAuth } from '#/lib/auth/context'
 import { useCategories } from '#/lib/categories/queries'
+import { resolveTimeZone, useToday } from '#/lib/daily-limit/today'
 import {
   deleteTransaction,
   discardOperation,
@@ -14,13 +15,7 @@ import { useTransactionsView } from '#/lib/transactions/queries'
 import type { TransactionFilter, TransactionRow } from '#/lib/transactions/view'
 import { formatRupiah } from '#/utils/rupiah'
 
-import {
-  PAGE_SIZE,
-  dayLabel,
-  groupByDay,
-  takeDays,
-  todayIn,
-} from './history-values'
+import { PAGE_SIZE, dayLabel, groupByDay, takeDays } from './history-values'
 import { TransactionRowItem } from './transaction-row'
 import { TransactionSheet } from './transaction-sheet'
 
@@ -69,9 +64,7 @@ export function TransactionsPage() {
   const visible = useMemo(() => takeDays(groups, limit), [groups, limit])
   const shown = visible.reduce((sum, group) => sum + group.rows.length, 0)
   const total = query.data?.length ?? 0
-  const today = todayIn(
-    timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
-  )
+  const today = useToday(resolveTimeZone(timeZone))
 
   function changeFilters(next: Filters) {
     setFilters(next)

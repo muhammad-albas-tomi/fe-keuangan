@@ -18,7 +18,7 @@ import { useTransactionsView } from '#/lib/transactions/queries'
 import type { LocalDate } from '#/shared/budget-engine/budget-engine'
 import type { BudgetDto } from '#/types/api/budget'
 
-import { useToday } from './today'
+import { resolveTimeZone, useToday } from './today'
 
 function failed(query: { isError: boolean; data: unknown }) {
   return query.isError && query.data === undefined
@@ -54,10 +54,7 @@ export type DailyLimitState = {
  */
 export function useDailyLimit(): DailyLimitState {
   const online = useOnlineStatus()
-  const timeZone = useAuth(
-    (store) =>
-      store.user?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
-  )
+  const timeZone = useAuth((store) => resolveTimeZone(store.user?.timezone))
   const periodStartDay = useAuth((store) => store.user?.periodStartDay ?? 1)
   const today = useToday(timeZone)
 

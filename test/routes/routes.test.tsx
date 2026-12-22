@@ -385,7 +385,24 @@ describe('routes', () => {
       )
     })
 
-    it('navigasi bawah memuat Beranda, Akun, Kategori, Profil dan berpindah rute', async () => {
+    it('rute Sprint 2 dan tujuan navigasi bawah terdaftar di routeTree', () => {
+      const registered = Object.keys(getRouter().routesByPath)
+
+      expect(registered).toEqual(
+        expect.arrayContaining([
+          '/transactions',
+          '/budget',
+          '/goals',
+          '/onboarding',
+        ]),
+      )
+
+      for (const item of NAV_ITEMS) {
+        expect(registered).toContain(item.to)
+      }
+    })
+
+    it('navigasi bawah memuat Beranda, Riwayat, Anggaran, Target, Profil dan berpindah rute', async () => {
       const router = await renderAt('/')
       const nav = await screen.findByRole('navigation', {
         name: 'Navigasi utama',
@@ -398,8 +415,6 @@ describe('routes', () => {
       ).toEqual(NAV_ITEMS.map((item) => item.label))
 
       for (const [label, path] of [
-        ['Akun', '/accounts'],
-        ['Kategori', '/categories'],
         ['Profil', '/profile'],
         ['Beranda', '/'],
       ]) {

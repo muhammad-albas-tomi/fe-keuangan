@@ -3,8 +3,8 @@ import { useState } from 'react'
 
 import { Button, EmptyState } from '#/components/ui'
 import { useAuth } from '#/lib/auth/context'
+import { localDateIn } from '#/lib/daily-limit/today'
 import { useOnboardingData } from '#/lib/onboarding/queries'
-import { todayIn } from '#/lib/onboarding/today'
 
 import { OnboardingFlow } from './onboarding-flow'
 
@@ -18,7 +18,9 @@ export function OnboardingPage() {
   const user = useAuth((store) => store.user)
   const data = useOnboardingData()
   const [entered, setEntered] = useState(false)
-  const [today] = useState(() => (user ? todayIn(user.timezone) : null))
+  const [today] = useState(() =>
+    user ? localDateIn(user.timezone, new Date()) : null,
+  )
 
   if (data.status === 'ready' && !data.readOnly && !entered) setEntered(true)
 

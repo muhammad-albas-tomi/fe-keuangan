@@ -9,10 +9,12 @@ export type NavItem = {
   icon?: NavIconName
 }
 
-// Navigasi bawah AppShell; tampil setelah ada minimal dua item.
+// Navigasi bawah AppShell (K-12); tampil setelah ada minimal dua item. Akun dan
+// Kategori dibuka dari Profil.
 export const NAV_ITEMS: ReadonlyArray<NavItem> = [
   { to: '/', label: 'Beranda', icon: 'home' },
-  { to: '/accounts', label: 'Akun', icon: 'accounts' },
-  { to: '/categories', label: 'Kategori', icon: 'categories' },
+  { to: '/transactions', label: 'Riwayat', icon: 'history' },
+  { to: '/budget', label: 'Anggaran', icon: 'budget' },
+  { to: '/goals', label: 'Target', icon: 'goals' },
   { to: '/profile', label: 'Profil', icon: 'profile' },
 ]

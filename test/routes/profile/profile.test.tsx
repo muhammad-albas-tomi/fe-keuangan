@@ -1,4 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  RouterProvider,
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+} from '@tanstack/react-router'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
@@ -57,15 +64,30 @@ async function renderPage() {
     defaultOptions: { queries: { retry: false } },
   })
 
+  const rootRoute = createRootRoute()
+  const pages = ['/profile', '/accounts', '/categories'].map((path) =>
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path,
+      component: () => (path === '/profile' ? <ProfilePage /> : <p>{path}</p>),
+    }),
+  )
+  const router = createRouter({
+    routeTree: rootRoute.addChildren(pages),
+    history: createMemoryHistory({ initialEntries: ['/profile'] }),
+  })
+
   await act(async () => {
     render(
       <AuthProvider>
         <QueryClientProvider client={queryClient}>
-          <ProfilePage />
+          <RouterProvider router={router} />
         </QueryClientProvider>
       </AuthProvider>,
     )
   })
+
+  return router
 }
 
 describe('routes/(authenticated)/profile', () => {
@@ -87,6 +109,24 @@ describe('routes/(authenticated)/profile', () => {
   })
 
   describe('tampilan', () => {
+    it('memuat tautan ke Akun dan Kategori yang tak punya slot navigasi', async () => {
+      const router = await renderPage()
+      const links = within(
+        screen.getByRole('navigation', { name: 'Kelola data' }),
+      ).getAllByRole('link')
+
+      expect(links.map((link) => link.getAttribute('href'))).toEqual([
+        '/accounts',
+        '/categories',
+      ])
+
+      await userEvent.click(links[0])
+
+      await waitFor(() =>
+        expect(router.state.location.pathname).toBe('/accounts'),
+      )
+    })
+
     it('menampilkan akun, preferensi, keluar, dan zona berbahaya', async () => {
       await renderPage()
 

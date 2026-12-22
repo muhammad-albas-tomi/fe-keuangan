@@ -4,16 +4,10 @@ import {
   shiftLocalDate,
 } from '#/components/transactions/transaction-values'
 import type { TransactionRow } from '#/lib/transactions/view'
-import { toLocalDate } from '#/shared/budget-engine/budget-engine'
 import type { LocalDate, TransactionInput } from '#/types/api/transaction'
 
 /** Banyaknya baris yang tampil sekaligus; sisanya lewat "Tampilkan lebih banyak". */
 export const PAGE_SIZE = 100
-
-/** Tanggal lokal pengguna hari ini di zona waktu IANA `timeZone` (D-06). */
-export function todayIn(timeZone: string, now: Date = new Date()): LocalDate {
-  return toLocalDate({ instant: now.toISOString(), timeZone })
-}
 
 const weekdayFormatter = new Intl.DateTimeFormat('id-ID', {
   weekday: 'short',

@@ -18,7 +18,6 @@ import { authStore, defaultInitState } from '#/lib/auth/store'
 import { closeDb } from '#/lib/db/database'
 import { DB_NAME, ONBOARDING_DISMISSED_KEY } from '#/lib/db/schema'
 import { kvGet } from '#/lib/db/stores'
-import { OnboardingContinueCard } from '#/routes/(authenticated)/onboarding/-components/continue-card'
 import { OnboardingPage } from '#/routes/(authenticated)/onboarding/-components/onboarding-page'
 import type { AccountDto } from '#/types/api/account'
 import type { BudgetDto, FixedItemInput } from '#/types/api/budget'
@@ -31,8 +30,9 @@ import { makeBudget, requests, serve } from '../../lib/budgets/fixtures'
 import { makeCategory } from '../../lib/categories/fixtures'
 import { makeGoal } from '../../lib/goals/fixtures'
 
-jest.mock('#/lib/onboarding/today', () => ({
-  todayIn: () => '2026-11-01',
+jest.mock('#/lib/daily-limit/today', () => ({
+  ...jest.requireActual<object>('#/lib/daily-limit/today'),
+  localDateIn: () => '2026-11-01',
 }))
 
 // Server palsu berkeadaan: cukup untuk menjalankan alur dari awal sampai akhir.
@@ -158,7 +158,7 @@ function startServer(initial: Partial<Server> = {}) {
   })
 }
 
-async function renderOnboarding(extra?: React.ReactNode) {
+async function renderOnboarding() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
   })
@@ -166,7 +166,7 @@ async function renderOnboarding(extra?: React.ReactNode) {
   const onboarding = createRoute({
     getParentRoute: () => rootRoute,
     path: '/onboarding',
-    component: () => (extra ?? <OnboardingPage />) as React.ReactElement,
+    component: OnboardingPage,
   })
   const home = createRoute({
     getParentRoute: () => rootRoute,
@@ -460,26 +460,5 @@ describe('onboarding — validasi dan galat', () => {
     expect(
       screen.queryByRole('button', { name: 'Lanjut' }),
     ).not.toBeInTheDocument()
-  })
-})
-
-describe('OnboardingContinueCard', () => {
-  it('tampil bila pemasukan belum terisi dengan hitungan langkah terisi', async () => {
-    startServer({ accounts: [makeAccount()] })
-    await renderOnboarding(<OnboardingContinueCard />)
-
-    expect(await screen.findByText('1/4 langkah terisi')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Lanjutkan' })).toHaveAttribute(
-      'href',
-      '/onboarding',
-    )
-  })
-
-  it('tidak tampil setelah pemasukan terisi', async () => {
-    startServer({ budget: makeBudget() })
-    await renderOnboarding(<OnboardingContinueCard />)
-
-    await waitFor(() => expect(posts('GET', '/accounts')).toHaveLength(1))
-    expect(screen.queryByText('Lanjutkan')).not.toBeInTheDocument()
   })
 })

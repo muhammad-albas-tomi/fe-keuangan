@@ -13,7 +13,7 @@ export async function renderInRouter(
   path: string = '/',
 ) {
   const rootRoute = createRootRoute({ component })
-  const pages = ['/', '/sign-in'].map((pagePath) =>
+  const pages = ['/', '/sign-in', '/onboarding'].map((pagePath) =>
     createRoute({
       getParentRoute: () => rootRoute,
       path: pagePath,
