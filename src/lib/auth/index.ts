@@ -1,7 +1,12 @@
 import axios from 'axios'
 
 import { env } from '#/config/env'
-import { cacheSessionUser, ensureOwner, wipeLocalData } from '#/lib/db/owner'
+import {
+  cacheSessionUser,
+  ensureOwner,
+  getCachedSessionUser,
+  wipeLocalData,
+} from '#/lib/db/owner'
 import { ApiError } from '#/lib/errors/api-error'
 import { getMessageByCode } from '#/lib/errors/map'
 import type { AuthSessionDto } from '#/types/api/auth'
@@ -133,6 +138,55 @@ function withAuthLock<T>(task: () => Promise<T>): Promise<T> {
 }
 
 /**
+ * Respons sesi auth (login/daftar/refresh) tidak memuat `pendingTimezone`;
+ * hanya `/me` yang memuatnya (D-06). Nilai yang sudah diketahui dari profil
+ * pengguna yang sama (`known`) dipertahankan agar catatan "berlaku mulai" dan
+ * muat ulang zona waktu tidak hilang setiap kali token diputar. Pending yang
+ * zonanya sudah sama dengan zona efektif berarti sudah diterapkan server.
+ */
+function withKnownPendingTimezone(
+  user: UserDto,
+  known: UserDto | null | undefined,
+): UserDto {
+  if (user.pendingTimezone !== undefined || known?.id !== user.id) return user
+
+  const pending = known.pendingTimezone
+
+  if (pending === undefined) return user
+
+  return {
+    ...user,
+    pendingTimezone:
+      pending && pending.timezone !== user.timezone ? pending : null,
+  }
+}
+
+/** Kesamaan nilai (bukan referensi) untuk data JSON; key yang hilang = `undefined`. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+
+  if (
+    typeof a !== 'object' ||
+    typeof b !== 'object' ||
+    a === null ||
+    b === null ||
+    Array.isArray(a) !== Array.isArray(b)
+  ) {
+    return false
+  }
+
+  const left = a as Record<string, unknown>
+  const right = b as Record<string, unknown>
+  const keys = new Set([...Object.keys(left), ...Object.keys(right)])
+
+  for (const key of keys) {
+    if (!sameValue(left[key], right[key])) return false
+  }
+
+  return true
+}
+
+/**
  * Mengikat data lokal ke pemilik sesi (`ensureOwner`: IndexedDB milik
  * pengguna lain dikosongkan), memasang sesi hasil login/daftar/refresh ke
  * store di memori, lalu membagikannya ke tab lain lewat BroadcastChannel
@@ -140,9 +194,25 @@ function withAuthLock<T>(task: () => Promise<T>): Promise<T> {
  * dipasang. Cache query dikosongkan otomatis bila pengguna berganti
  * (`#/lib/query`).
  */
-export async function establishSession(session: AuthSessionDto): Promise<void> {
+export async function establishSession(
+  received: AuthSessionDto,
+): Promise<void> {
+  let session = received
+
   try {
-    await ensureOwner(session.user.id)
+    await ensureOwner(received.user.id)
+
+    // Buka aplikasi: store masih kosong, `pendingTimezone` hanya ada di cache.
+    const inMemory = authStore.getState().user
+    const known =
+      inMemory?.id === received.user.id
+        ? inMemory
+        : await getCachedSessionUser().catch(() => undefined)
+
+    session = {
+      ...received,
+      user: withKnownPendingTimezone(received.user, known),
+    }
     await cacheSessionUser(session.user)
   } catch (cause) {
     throw new LocalDataError('Gagal mengikat data lokal ke pemilik sesi', {
@@ -252,21 +322,18 @@ export function refreshSession(): Promise<RefreshResult> {
 
 /**
  * Menyimpan profil terbaru (hasil `PATCH`/`GET /me`) ke sesi aktif, cache
- * offline, dan tab lain. Diabaikan bila bukan pengguna sesi atau tidak ada
- * perubahan.
+ * offline, dan tab lain. Diabaikan bila bukan pengguna sesi atau nilainya
+ * sama (dibandingkan per nilai, termasuk `pendingTimezone`), sehingga respons
+ * `/me` yang tidak berubah tidak menulis store, menyiarkan, atau menulis cache.
  */
-export async function updateSessionUser(user: UserDto): Promise<void> {
+export async function updateSessionUser(received: UserDto): Promise<void> {
   const current = authStore.getState().user
 
-  if (
-    !current ||
-    current.id !== user.id ||
-    (Object.keys(user) as Array<keyof UserDto>).every(
-      (key) => current[key] === user[key],
-    )
-  ) {
-    return
-  }
+  if (!current || current.id !== received.id) return
+
+  const user = withKnownPendingTimezone(received, current)
+
+  if (sameValue(current, user)) return
 
   authStore.getState().updateUser(user)
   authChannel?.postMessage({ type: 'user', user } satisfies AuthBroadcast)

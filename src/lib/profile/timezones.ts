@@ -1,4 +1,5 @@
 import type { SelectOption } from '#/components/ui'
+import type { LocalDate } from '#/types/api/transaction'
 
 // Zona waktu Indonesia di atas daftar (F01-4).
 const INDONESIA_ZONES: ReadonlyArray<SelectOption> = [
@@ -14,22 +15,48 @@ function supportedTimeZones(): Array<string> {
     : []
 }
 
+/** Label tampilan zona: `Asia/Makassar (WITA)`, `America/New York`. */
+export function timeZoneLabel(zone: string): string {
+  return (
+    INDONESIA_ZONES.find((option) => option.value === zone)?.label ??
+    zone.replaceAll('_', ' ')
+  )
+}
+
 /**
  * Opsi zona waktu: Indonesia dulu, lalu seluruh daftar IANA peramban.
- * `current` selalu ada di daftar walau peramban tidak mengenalnya.
+ * Semua zona di `current` (efektif dan tertunda) selalu ada di daftar walau
+ * peramban tidak mengenalnya.
  */
-export function getTimeZoneOptions(current: string): Array<SelectOption> {
+export function getTimeZoneOptions(
+  ...current: Array<string>
+): Array<SelectOption> {
   const indonesia = new Set(INDONESIA_ZONES.map((zone) => zone.value))
   const others = new Set(
     supportedTimeZones().filter((zone) => !indonesia.has(zone)),
   )
 
-  if (!indonesia.has(current)) others.add(current)
+  for (const zone of current) {
+    if (!indonesia.has(zone)) others.add(zone)
+  }
 
   return [
     ...INDONESIA_ZONES,
     ...Array.from(others)
       .sort()
-      .map((zone) => ({ value: zone, label: zone.replaceAll('_', ' ') })),
+      .map((zone) => ({ value: zone, label: timeZoneLabel(zone) })),
   ]
+}
+
+const longDateFormatter = new Intl.DateTimeFormat('id-ID', {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+})
+
+/** `2026-12-23` → `Rabu, 23 Desember 2026` (tanggal lokal, tanpa geser zona). */
+export function formatLongDate(date: LocalDate): string {
+  return longDateFormatter.format(new Date(`${date}T00:00:00Z`))
 }

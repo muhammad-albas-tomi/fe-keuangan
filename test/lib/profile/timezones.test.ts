@@ -1,4 +1,4 @@
-import { getTimeZoneOptions } from '#/lib/profile/timezones'
+import { formatLongDate, getTimeZoneOptions } from '#/lib/profile/timezones'
 
 describe('lib/profile/timezones', () => {
   it('tiga zona Indonesia di atas, lalu sisanya terurut tanpa duplikat', () => {
@@ -20,6 +20,19 @@ describe('lib/profile/timezones', () => {
     const values = getTimeZoneOptions('Zona/Kuno').map((o) => o.value)
 
     expect(values).toContain('Zona/Kuno')
+  })
+
+  it('zona efektif dan tertunda yang tidak dikenal sama-sama ada di daftar', () => {
+    const values = getTimeZoneOptions('Zona/Kuno', 'Zona/Lain').map(
+      (o) => o.value,
+    )
+
+    expect(values).toEqual(expect.arrayContaining(['Zona/Kuno', 'Zona/Lain']))
+  })
+
+  it('tanggal lokal tidak bergeser oleh zona perangkat', () => {
+    expect(formatLongDate('2026-12-23')).toBe('Rabu, 23 Desember 2026')
+    expect(formatLongDate('2027-01-01')).toBe('Jumat, 1 Januari 2027')
   })
 
   it('tanpa Intl.supportedValuesOf: hanya zona Indonesia', () => {

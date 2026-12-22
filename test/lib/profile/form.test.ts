@@ -98,6 +98,25 @@ describe('lib/profile/form', () => {
         periodStartDay: 25,
       })
     })
+
+    it('ada zona tertunda: isian menampilkannya; memilih zona efektif mengirim zona efektif (hapus pending)', () => {
+      const withPending = makeUser({
+        pendingTimezone: {
+          timezone: 'Asia/Makassar',
+          effectiveOn: '2026-12-23',
+        },
+      })
+      const values = toFormValues(withPending)
+
+      expect(values.timezone).toBe('Asia/Makassar')
+      expect(diffProfile(withPending, values)).toEqual({})
+      expect(
+        diffProfile(withPending, { ...values, timezone: 'Asia/Jakarta' }),
+      ).toEqual({ timezone: 'Asia/Jakarta' })
+      expect(
+        diffProfile(withPending, { ...values, timezone: 'Asia/Jayapura' }),
+      ).toEqual({ timezone: 'Asia/Jayapura' })
+    })
   })
 
   describe('mapProfileError', () => {

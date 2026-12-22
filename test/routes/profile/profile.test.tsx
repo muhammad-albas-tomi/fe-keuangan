@@ -39,6 +39,14 @@ jest.mock('#/lib/db/outbox', () => ({
 
 const ProfilePage = Route.options.component as React.ComponentType
 
+// Jauh di depan agar muat ulang zona jatuh tempo (AuthProvider) tidak terpicu.
+const PENDING_MAKASSAR = {
+  timezone: 'Asia/Makassar',
+  effectiveOn: '2099-01-01',
+}
+const PENDING_NOTE =
+  'Zona waktu akan berganti ke Asia/Makassar (WITA) mulai Kamis, 1 Januari 2099.'
+
 function apiError(status: number, code: string, attr: string | null = null) {
   return new ApiError(
     {
@@ -213,10 +221,11 @@ describe('routes/(authenticated)/profile', () => {
   describe('simpan profil', () => {
     it('mengirim hanya field yang berubah, menormalkan, lalu memperbarui sesi', async () => {
       const user = userEvent.setup()
+      // D-06: server tidak mengubah `timezone`, zona baru jadi pending.
       const updated = makeUser({
         name: 'Budi Santoso',
-        timezone: 'Asia/Makassar',
         periodStartDay: 25,
+        pendingTimezone: PENDING_MAKASSAR,
       })
 
       mockUpdateProfile.mockResolvedValue(updated)
@@ -243,6 +252,9 @@ describe('routes/(authenticated)/profile', () => {
         'Perubahan disimpan.',
       )
       expect(authStore.getState().user).toEqual(updated)
+      expect(authStore.getState().user?.timezone).toBe('Asia/Jakarta')
+      expect(screen.getByLabelText('Zona waktu')).toHaveValue('Asia/Makassar')
+      expect(screen.getByText(PENDING_NOTE)).toBeVisible()
       expect(
         screen.getByRole('button', { name: 'Simpan perubahan' }),
       ).toBeDisabled()
@@ -310,6 +322,114 @@ describe('routes/(authenticated)/profile', () => {
       expect(
         screen.getByRole('button', { name: 'Simpan perubahan' }),
       ).toBeEnabled()
+    })
+  })
+
+  describe('zona waktu berlaku besok (D-06)', () => {
+    beforeEach(() => {
+      authStore.setState(defaultInitState)
+      authStore
+        .getState()
+        .setSession(
+          makeSession('access', { pendingTimezone: PENDING_MAKASSAR }),
+        )
+      mockFetchProfile.mockResolvedValue(
+        makeUser({ pendingTimezone: PENDING_MAKASSAR }),
+      )
+    })
+
+    it('tanpa pending: hanya teks bantu, tanpa catatan', async () => {
+      authStore.setState(defaultInitState)
+      authStore.getState().setSession(makeSession('access'))
+      mockFetchProfile.mockResolvedValue(makeUser({ pendingTimezone: null }))
+      await renderPage()
+
+      expect(screen.getByLabelText('Zona waktu')).toHaveAccessibleDescription(
+        /Perubahan zona waktu berlaku mulai besok\./,
+      )
+      expect(screen.queryByText(/akan berganti ke/)).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'Batalkan' }),
+      ).not.toBeInTheDocument()
+    })
+
+    it('catatan pending tampil dari sesi; Batalkan mengirim zona efektif dan catatan hilang', async () => {
+      const user = userEvent.setup()
+
+      mockUpdateProfile.mockResolvedValue(makeUser({ pendingTimezone: null }))
+      await renderPage()
+
+      expect(screen.getByText(PENDING_NOTE)).toBeVisible()
+      expect(screen.getByLabelText('Zona waktu')).toHaveValue('Asia/Makassar')
+
+      await user.click(screen.getByRole('button', { name: 'Batalkan' }))
+
+      expect(mockUpdateProfile).toHaveBeenCalledWith({
+        timezone: 'Asia/Jakarta',
+      })
+      await waitFor(() =>
+        expect(screen.queryByText(PENDING_NOTE)).not.toBeInTheDocument(),
+      )
+      expect(screen.getByLabelText('Zona waktu')).toHaveValue('Asia/Jakarta')
+      expect(authStore.getState().user).toMatchObject({
+        timezone: 'Asia/Jakarta',
+        pendingTimezone: null,
+      })
+    })
+
+    it('memilih zona yang sama dengan zona efektif menghapus pending', async () => {
+      const user = userEvent.setup()
+
+      mockUpdateProfile.mockResolvedValue(makeUser({ pendingTimezone: null }))
+      await renderPage()
+      await user.selectOptions(
+        screen.getByLabelText('Zona waktu'),
+        'Asia/Jakarta',
+      )
+      await user.click(screen.getByRole('button', { name: 'Simpan perubahan' }))
+
+      expect(mockUpdateProfile).toHaveBeenCalledWith({
+        timezone: 'Asia/Jakarta',
+      })
+      await waitFor(() =>
+        expect(screen.queryByText(PENDING_NOTE)).not.toBeInTheDocument(),
+      )
+      expect(authStore.getState().user?.pendingTimezone).toBeNull()
+    })
+
+    it('Batalkan gagal: pesan tampil dan catatan tetap', async () => {
+      const user = userEvent.setup()
+
+      mockUpdateProfile.mockRejectedValue(apiError(429, 'tooManyRequests'))
+      await renderPage()
+      await user.click(screen.getByRole('button', { name: 'Batalkan' }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Terlalu banyak percobaan',
+      )
+      expect(screen.getByText(PENDING_NOTE)).toBeVisible()
+      expect(authStore.getState().user?.pendingTimezone).toEqual(
+        PENDING_MAKASSAR,
+      )
+    })
+
+    it('server mengembalikan pending null: catatan hilang dari layar dan sesi', async () => {
+      mockFetchProfile.mockResolvedValue(makeUser({ pendingTimezone: null }))
+      await renderPage()
+      setOnline(true)
+
+      await waitFor(() =>
+        expect(screen.queryByText(PENDING_NOTE)).not.toBeInTheDocument(),
+      )
+      expect(authStore.getState().user?.pendingTimezone).toBeNull()
+    })
+
+    it('offline: catatan tetap tampil, Batalkan nonaktif', async () => {
+      await renderPage()
+      setOnline(false)
+
+      expect(screen.getByText(PENDING_NOTE)).toBeVisible()
+      expect(screen.getByRole('button', { name: 'Batalkan' })).toBeDisabled()
     })
   })
 

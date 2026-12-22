@@ -29,11 +29,19 @@ const PROFILE_FIELDS: ReadonlyArray<ProfileField> = [
   'periodStartDay',
 ]
 
+/**
+ * Zona waktu pilihan pengguna: zona tertunda bila ada, selain itu zona
+ * efektif (D-06). Memilih zona efektif saat ada pending = membatalkan pending.
+ */
+export function chosenTimezone(user: UserDto): string {
+  return user.pendingTimezone?.timezone ?? user.timezone
+}
+
 export function toFormValues(user: UserDto): ProfileFormValues {
   return {
     name: user.name,
     username: user.username,
-    timezone: user.timezone,
+    timezone: chosenTimezone(user),
     periodStartDay: String(user.periodStartDay),
   }
 }
@@ -83,10 +91,16 @@ export function diffProfile(
     timezone: values.timezone,
     periodStartDay: Number(values.periodStartDay),
   }
+  const current: Required<UpdateProfileInput> = {
+    name: user.name,
+    username: user.username,
+    timezone: chosenTimezone(user),
+    periodStartDay: user.periodStartDay,
+  }
   const changes: UpdateProfileInput = {}
 
   for (const field of PROFILE_FIELDS) {
-    if (next[field] !== user[field])
+    if (next[field] !== current[field])
       Object.assign(changes, { [field]: next[field] })
   }
 

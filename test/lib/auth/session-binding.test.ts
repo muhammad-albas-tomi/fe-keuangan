@@ -19,7 +19,11 @@ import {
 } from '#/lib/auth'
 import { authStore, defaultInitState } from '#/lib/auth/store'
 import { closeDb } from '#/lib/db/database'
-import { OWNER_KEY, getCachedSessionUser } from '#/lib/db/owner'
+import {
+  OWNER_KEY,
+  SESSION_USER_KEY,
+  getCachedSessionUser,
+} from '#/lib/db/owner'
 import { DB_NAME } from '#/lib/db/schema'
 import { getAll, kvGet, kvSet, put } from '#/lib/db/stores'
 import { getQueryClient } from '#/lib/query'
@@ -320,5 +324,81 @@ describe('updateSessionUser', () => {
     await updateSessionUser(makeSession('a').user)
 
     expect(authStore.getState().user).toBeNull()
+  })
+
+  describe('pendingTimezone dibandingkan per nilai (D-06)', () => {
+    const pending = { timezone: 'Asia/Makassar', effectiveOn: '2026-12-23' }
+    const marker = { name: 'Penanda cache' }
+
+    async function setup() {
+      const session = makeSession('a', { id: 'user-a' })
+
+      await establishSession(session)
+      await updateSessionUser({ ...session.user, pendingTimezone: pending })
+      // Penanda: cache yang ditulis ulang akan kehilangan nilai ini.
+      await kvSet(SESSION_USER_KEY, {
+        ...authStore.getState().user,
+        ...marker,
+      })
+
+      return { user: authStore.getState().user!, session }
+    }
+
+    it('respons /me bernilai sama (objek baru): store dan cache tidak ditulis ulang', async () => {
+      const { user } = await setup()
+
+      await updateSessionUser({ ...user, pendingTimezone: { ...pending } })
+
+      expect(authStore.getState().user).toBe(user)
+      expect(await getCachedSessionUser()).toMatchObject(marker)
+    })
+
+    it('effectiveOn atau zona berbeda, atau server mengembalikan null: ditulis', async () => {
+      const { user } = await setup()
+      const moved = { ...pending, effectiveOn: '2026-12-24' }
+
+      await updateSessionUser({ ...user, pendingTimezone: moved })
+      expect(authStore.getState().user?.pendingTimezone).toEqual(moved)
+      expect(await getCachedSessionUser()).toMatchObject({
+        name: 'Budi',
+        pendingTimezone: moved,
+      })
+
+      const other = { ...moved, timezone: 'Asia/Jayapura' }
+
+      await updateSessionUser({ ...user, pendingTimezone: other })
+      expect(authStore.getState().user?.pendingTimezone).toEqual(other)
+
+      await updateSessionUser({ ...user, pendingTimezone: null })
+      expect(authStore.getState().user?.pendingTimezone).toBeNull()
+      expect((await getCachedSessionUser())?.pendingTimezone).toBeNull()
+    })
+
+    it('refresh token (respons sesi tanpa pendingTimezone) tidak menghapus pending', async () => {
+      const { session } = await setup()
+
+      await establishSession({ ...session, accessToken: 'b' })
+
+      expect(authStore.getState().user?.pendingTimezone).toEqual(pending)
+      expect((await getCachedSessionUser())?.pendingTimezone).toEqual(pending)
+    })
+
+    it('aplikasi dibuka ulang: pending dipulihkan dari cache; yang sudah berlaku dibuang', async () => {
+      const { session } = await setup()
+
+      authStore.setState(defaultInitState)
+      await establishSession(session)
+      expect(authStore.getState().user?.pendingTimezone).toEqual(pending)
+
+      // Worker sudah menerapkan: zona sesi = zona pending.
+      authStore.setState(defaultInitState)
+      await establishSession(
+        makeSession('c', { id: 'user-a', timezone: 'Asia/Makassar' }),
+      )
+      expect(authStore.getState().user).toMatchObject({
+        timezone: 'Asia/Makassar',
+        pendingTimezone: null,
+      })
+    })
   })
 })
