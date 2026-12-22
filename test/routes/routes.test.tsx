@@ -52,6 +52,17 @@ jest.mock('#/lib/budgets/queries', () => ({
 jest.mock('#/lib/transactions/queries', () => ({
   useTransactionsView: () => ({ isPending: true, data: undefined }),
 }))
+// Layar Berulang: daftar dan pemetaan error diuji di test/routes/recurring.
+jest.mock('#/lib/recurring/queries', () => ({
+  ...jest.requireActual<object>('#/lib/recurring/queries'),
+  useRecurringRules: () => ({
+    isPending: false,
+    isError: false,
+    data: { rules: [], source: 'network' },
+    readOnly: false,
+    refetch: jest.fn(),
+  }),
+}))
 jest.mock('#/lib/profile/api', () => ({
   ...jest.requireActual<object>('#/lib/profile/api'),
   fetchProfile: () => Promise.resolve(makeUser()),
@@ -370,6 +381,7 @@ describe('routes', () => {
       ['/accounts', 'Akun'],
       ['/categories', 'Kategori'],
       ['/profile', 'Profil'],
+      ['/recurring', 'Transaksi berulang'],
     ])('%s dirender di dalam AppShell', async (path, heading) => {
       accountsLoaded([makeAccount()])
       categoriesLoaded([makeCategory()])
@@ -394,6 +406,7 @@ describe('routes', () => {
           '/budget',
           '/goals',
           '/onboarding',
+          '/recurring',
         ]),
       )
 

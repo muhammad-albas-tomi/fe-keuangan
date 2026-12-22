@@ -20,6 +20,7 @@ import { Route as authenticatedCategoriesIndexRouteImport } from './routes/(auth
 import { Route as authenticatedGoalsIndexRouteImport } from './routes/(authenticated)/goals/index'
 import { Route as authenticatedOnboardingIndexRouteImport } from './routes/(authenticated)/onboarding/index'
 import { Route as authenticatedProfileIndexRouteImport } from './routes/(authenticated)/profile/index'
+import { Route as authenticatedRecurringIndexRouteImport } from './routes/(authenticated)/recurring/index'
 import { Route as authenticatedTransactionsIndexRouteImport } from './routes/(authenticated)/transactions/index'
 
 const authRouteRoute = authRouteRouteImport.update({
@@ -80,6 +81,12 @@ const authenticatedProfileIndexRoute =
     path: '/profile/',
     getParentRoute: () => authenticatedRouteRoute,
   } as any)
+const authenticatedRecurringIndexRoute =
+  authenticatedRecurringIndexRouteImport.update({
+    id: '/recurring/',
+    path: '/recurring/',
+    getParentRoute: () => authenticatedRouteRoute,
+  } as any)
 const authenticatedTransactionsIndexRoute =
   authenticatedTransactionsIndexRouteImport.update({
     id: '/transactions/',
@@ -97,6 +104,7 @@ export interface FileRoutesByFullPath {
   '/goals/': typeof authenticatedGoalsIndexRoute
   '/onboarding/': typeof authenticatedOnboardingIndexRoute
   '/profile/': typeof authenticatedProfileIndexRoute
+  '/recurring/': typeof authenticatedRecurringIndexRoute
   '/transactions/': typeof authenticatedTransactionsIndexRoute
 }
 export interface FileRoutesByTo {
@@ -109,6 +117,7 @@ export interface FileRoutesByTo {
   '/goals': typeof authenticatedGoalsIndexRoute
   '/onboarding': typeof authenticatedOnboardingIndexRoute
   '/profile': typeof authenticatedProfileIndexRoute
+  '/recurring': typeof authenticatedRecurringIndexRoute
   '/transactions': typeof authenticatedTransactionsIndexRoute
 }
 export interface FileRoutesById {
@@ -124,6 +133,7 @@ export interface FileRoutesById {
   '/(authenticated)/goals/': typeof authenticatedGoalsIndexRoute
   '/(authenticated)/onboarding/': typeof authenticatedOnboardingIndexRoute
   '/(authenticated)/profile/': typeof authenticatedProfileIndexRoute
+  '/(authenticated)/recurring/': typeof authenticatedRecurringIndexRoute
   '/(authenticated)/transactions/': typeof authenticatedTransactionsIndexRoute
 }
 export interface FileRouteTypes {
@@ -138,6 +148,7 @@ export interface FileRouteTypes {
     | '/goals/'
     | '/onboarding/'
     | '/profile/'
+    | '/recurring/'
     | '/transactions/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -150,6 +161,7 @@ export interface FileRouteTypes {
     | '/goals'
     | '/onboarding'
     | '/profile'
+    | '/recurring'
     | '/transactions'
   id:
     | '__root__'
@@ -164,6 +176,7 @@ export interface FileRouteTypes {
     | '/(authenticated)/goals/'
     | '/(authenticated)/onboarding/'
     | '/(authenticated)/profile/'
+    | '/(authenticated)/recurring/'
     | '/(authenticated)/transactions/'
   fileRoutesById: FileRoutesById
 }
@@ -251,6 +264,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof authenticatedProfileIndexRouteImport
       parentRoute: typeof authenticatedRouteRoute
     }
+    '/(authenticated)/recurring/': {
+      id: '/(authenticated)/recurring/'
+      path: '/recurring'
+      fullPath: '/recurring/'
+      preLoaderRoute: typeof authenticatedRecurringIndexRouteImport
+      parentRoute: typeof authenticatedRouteRoute
+    }
     '/(authenticated)/transactions/': {
       id: '/(authenticated)/transactions/'
       path: '/transactions'
@@ -283,6 +303,7 @@ interface authenticatedRouteRouteChildren {
   authenticatedGoalsIndexRoute: typeof authenticatedGoalsIndexRoute
   authenticatedOnboardingIndexRoute: typeof authenticatedOnboardingIndexRoute
   authenticatedProfileIndexRoute: typeof authenticatedProfileIndexRoute
+  authenticatedRecurringIndexRoute: typeof authenticatedRecurringIndexRoute
   authenticatedTransactionsIndexRoute: typeof authenticatedTransactionsIndexRoute
 }
 
@@ -294,6 +315,7 @@ const authenticatedRouteRouteChildren: authenticatedRouteRouteChildren = {
   authenticatedGoalsIndexRoute: authenticatedGoalsIndexRoute,
   authenticatedOnboardingIndexRoute: authenticatedOnboardingIndexRoute,
   authenticatedProfileIndexRoute: authenticatedProfileIndexRoute,
+  authenticatedRecurringIndexRoute: authenticatedRecurringIndexRoute,
   authenticatedTransactionsIndexRoute: authenticatedTransactionsIndexRoute,
 }
 

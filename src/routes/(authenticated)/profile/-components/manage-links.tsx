@@ -14,6 +14,11 @@ const LINKS: ReadonlyArray<{
     subtitle: 'Dompet, bank, dan saldo',
   },
   { to: '/categories', title: 'Kategori', subtitle: 'Kelompok pengeluaran' },
+  {
+    to: '/recurring',
+    title: 'Transaksi berulang',
+    subtitle: 'Tagihan dan pemasukan rutin',
+  },
 ]
 
 /** Pintu ke layar kelola yang tidak punya slot di navigasi bawah (K-12). */

@@ -46,37 +46,57 @@ export function accountBalances(
   return balances
 }
 
+/**
+ * Id kategori fleksibel menurut `kind` yang berlaku sekarang (A-17), termasuk
+ * yang diarsipkan. Pasangan `countsAsFlexibleSpend`.
+ */
+export function flexibleCategoryIds(
+  categories: readonly CategoryDto[],
+): Set<string> {
+  return new Set(
+    categories
+      .filter((category) => category.kind === 'flexible')
+      .map((category) => category.id),
+  )
+}
+
+/**
+ * Baris yang dihitung sebagai belanja fleksibel (U, F06-2, BR-2): belum
+ * dihapus, ada di server atau masih di antrean, `expense` bukan penyesuaian
+ * (manual dan berulang, kontrak §4 sprint3), kategori di `flexibleIds`. Tanpa
+ * syarat tanggal; pemanggil memotong periode. Satu aturan untuk U Beranda
+ * (`flexibleSpending`) dan terpakai amplop (`envelopeUsage`).
+ */
+export function countsAsFlexibleSpend(
+  row: TransactionRow,
+  flexibleIds: ReadonlySet<string>,
+): row is TransactionRow & { categoryId: string } {
+  return (
+    counts(row) &&
+    row.type === 'expense' &&
+    row.source !== 'adjustment' &&
+    row.categoryId !== null &&
+    flexibleIds.has(row.categoryId)
+  )
+}
+
 export type FlexibleSpending = { spentBeforeToday: number; spentToday: number }
 
 /**
- * U (F06-2, BR-2): pengeluaran kategori fleksibel, manual dan berulang
- * (kontrak §4 sprint3); penyesuaian saldo tidak dihitung. `spentBeforeToday` =
+ * U (F06-2, BR-2): jumlah baris `countsAsFlexibleSpend`. `spentBeforeToday` =
  * `occurredOn ∈ [periodStart, today − 1]`, `spentToday` = `occurredOn = today`.
- * `kind` kategori yang berlaku sekarang dipakai untuk seluruh periode (A-17).
  */
 export function flexibleSpending(
   view: readonly TransactionRow[],
   categories: readonly CategoryDto[],
   { periodStart, today }: { periodStart: LocalDate; today: LocalDate },
 ): FlexibleSpending {
-  const flexible = new Set(
-    categories
-      .filter((category) => category.kind === 'flexible')
-      .map((category) => category.id),
-  )
+  const flexible = flexibleCategoryIds(categories)
   let spentBeforeToday = 0
   let spentToday = 0
 
   for (const row of view) {
-    if (
-      !counts(row) ||
-      row.type !== 'expense' ||
-      row.source === 'adjustment' ||
-      row.categoryId === null ||
-      !flexible.has(row.categoryId)
-    ) {
-      continue
-    }
+    if (!countsAsFlexibleSpend(row, flexible)) continue
 
     if (row.occurredOn === today) spentToday += row.amount
     else if (row.occurredOn >= periodStart && row.occurredOn < today) {

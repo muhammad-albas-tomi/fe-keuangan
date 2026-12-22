@@ -73,12 +73,14 @@ async function renderPage() {
   })
 
   const rootRoute = createRootRoute()
-  const pages = ['/profile', '/accounts', '/categories'].map((path) =>
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path,
-      component: () => (path === '/profile' ? <ProfilePage /> : <p>{path}</p>),
-    }),
+  const pages = ['/profile', '/accounts', '/categories', '/recurring'].map(
+    (path) =>
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path,
+        component: () =>
+          path === '/profile' ? <ProfilePage /> : <p>{path}</p>,
+      }),
   )
   const router = createRouter({
     routeTree: rootRoute.addChildren(pages),
@@ -117,7 +119,7 @@ describe('routes/(authenticated)/profile', () => {
   })
 
   describe('tampilan', () => {
-    it('memuat tautan ke Akun dan Kategori yang tak punya slot navigasi', async () => {
+    it('memuat tautan ke Akun, Kategori, dan Transaksi berulang yang tak punya slot navigasi', async () => {
       const router = await renderPage()
       const links = within(
         screen.getByRole('navigation', { name: 'Kelola data' }),
@@ -126,12 +128,28 @@ describe('routes/(authenticated)/profile', () => {
       expect(links.map((link) => link.getAttribute('href'))).toEqual([
         '/accounts',
         '/categories',
+        '/recurring',
       ])
+      expect(links[2]).toHaveAccessibleName(
+        /Transaksi berulang\s*Tagihan dan pemasukan rutin/,
+      )
 
       await userEvent.click(links[0])
 
       await waitFor(() =>
         expect(router.state.location.pathname).toBe('/accounts'),
+      )
+    })
+
+    it('tautan Transaksi berulang membuka /recurring', async () => {
+      const router = await renderPage()
+
+      await userEvent.click(
+        screen.getByRole('link', { name: /Transaksi berulang/ }),
+      )
+
+      await waitFor(() =>
+        expect(router.state.location.pathname).toBe('/recurring'),
       )
     })
 

@@ -10,6 +10,7 @@ import {
   envelopeUsage,
   useEnvelopeUsage,
 } from '#/lib/budgets/envelope'
+import { flexibleSpending } from '#/lib/transactions/selectors'
 import type { TransactionRow } from '#/lib/transactions/view'
 
 import { makeSession } from '../auth/fixtures'
@@ -193,6 +194,66 @@ describe('envelopeUsage', () => {
         period: PERIOD,
       }),
     ).toMatchObject([{ categoryId: 'lama', exhausted: true }])
+  })
+
+  it('paritas dengan U Beranda: Σ terpakai semua amplop = spentBeforeToday + spentToday', () => {
+    const rows = [
+      expense({ id: 'manual', amount: 11_000, occurredOn: '2026-12-01' }),
+      expense({ id: 'hiburan', categoryId: 'hiburan', amount: 13_000 }),
+      expense({ id: 'today', amount: 17_000, occurredOn: PERIOD.today }),
+      expense({ id: 'rec-flex', amount: 19_000, source: 'recurring' }),
+      expense({
+        id: 'rec-fixed',
+        categoryId: 'sewa',
+        amount: 900_000,
+        source: 'recurring',
+      }),
+      expense({ id: 'adj', amount: 900_000, source: 'adjustment' }),
+      expense({ id: 'no-cat', categoryId: null, amount: 900_000 }),
+      makeRow({
+        id: 'transfer',
+        type: 'transfer',
+        categoryId: null,
+        toAccountId: 'acc-2',
+        amount: 900_000,
+        occurredOn: '2026-12-10',
+      }),
+      makeRow({
+        id: 'income',
+        type: 'income',
+        categoryId: null,
+        amount: 900_000,
+        occurredOn: '2026-12-10',
+      }),
+      expense({ id: 'deleted', amount: 900_000, deletedAt: '2026-12-11' }),
+      expense({
+        id: 'pending',
+        amount: 23_000,
+        syncState: 'pending',
+        onServer: false,
+      }),
+      expense({
+        id: 'rejected',
+        amount: 900_000,
+        syncState: 'rejected',
+        onServer: false,
+      }),
+      expense({ id: 'before', amount: 900_000, occurredOn: '2026-11-30' }),
+      expense({ id: 'after', amount: 900_000, occurredOn: '2026-12-22' }),
+    ]
+    const usage = usageOf(rows, [
+      { categoryId: 'makan', amount: 1 },
+      { categoryId: 'hiburan', amount: 1 },
+    ])
+    const spending = flexibleSpending(rows, CATEGORIES, {
+      periodStart: PERIOD.start,
+      today: PERIOD.today,
+    })
+    const used = usage.reduce((sum, item) => sum + item.used, 0)
+
+    expect(used).toBe(11_000 + 13_000 + 17_000 + 19_000 + 23_000)
+    expect(spending.spentToday).toBe(17_000)
+    expect(used).toBe(spending.spentBeforeToday + spending.spentToday)
   })
 })
 

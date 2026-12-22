@@ -44,7 +44,8 @@ Sesi mengikuti D-18 (token di memori + cookie refresh HttpOnly). Masuk memakai e
   - Memakai `authHttp` + header `Authorization` manual, bukan `api`: (1) browser hanya menerapkan `Set-Cookie` penghapus cookie refresh pada request `withCredentials`, (2) interceptor `api` menganggap setiap 401 sebagai token kedaluwarsa, padahal `reauthFailed` (sandi salah) juga 401, sehingga sandi salah terkirim dua kali dan melipatgandakan hitungan throttle.
   - Sebelum mengirim, sesi dipastikan segar (`expiresAt` > 30 detik, kalau tidak `refreshSession`). 401 selain `reauthFailed` → refresh satu kali lalu ulangi satu kali.
   - Sukses (204): store `anonymous`, broadcast `signed-out`, `wipeLocalData()`. Gagal: `ActionResult` dengan `message` dan `error` (`reauthFailed` → field sandi, lainnya → pesan umum). Offline atau sesi berakhir saat refresh → `ok: false` tanpa menghapus apa pun.
-- `updateSessionUser(user)`: hasil `GET/PATCH /me` ke store, cache offline, dan tab lain (pesan `{type:'user'}`; tidak menaikkan versi sesi sehingga tidak mengganggu dedup refresh). Diabaikan bila bukan pengguna sesi atau tidak berubah.
+- `updateSessionUser(user)`: hasil `GET/PATCH /me` ke store, cache offline, dan tab lain (pesan `{type:'user'}`; tidak menaikkan versi sesi sehingga tidak mengganggu dedup refresh). Diabaikan bila bukan pengguna sesi atau tidak berubah. "Berubah" dibandingkan per **nilai** (rekursif, key hilang = `undefined`), bukan referensi, karena `pendingTimezone` berupa objek: respons `/me` yang sama tidak menulis store, cache, maupun siaran.
+- **`pendingTimezone` di sesi (D-06, Sprint 3):** respons sesi auth (login/daftar/refresh) tidak memuat `pendingTimezone` (key tidak ada = _tidak diketahui_; `null` = _tidak ada pending_), hanya `GET/PATCH /me`. `establishSession` dan `updateSessionUser` mempertahankan nilai yang diketahui untuk pengguna yang sama, dari store (rotasi token) atau, saat aplikasi dibuka, dari cache kv `session.user`; tanpa itu catatan "berlaku mulai" dan pemicu muat ulang (§7.8) hilang setiap refresh. Pending yang zonanya sudah sama dengan zona sesi dianggap sudah diterapkan → `null`.
 
 ### 3.3 Refresh: single-flight dan lintas tab
 
@@ -258,14 +259,14 @@ Tidak ada gerbang kunci di aplikasi (D-26); data lokal dan access token di memor
 
 ### 4.10 Repositori transaksi lokal (`src/lib/transactions/`)
 
-| File              | Isi                                                                                                                                                                |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `repository.ts`   | Tulis: `recordTransaction(draft, now?)` → `id`, `editTransaction(id, edit)`, `deleteTransaction(id)`, `discardOperation(clientId)`.                                |
-| `view.ts`         | Baca: `listTransactionsView(filter?)`, `getTransactionRow(id)`, `overlayRow` (murni). Tipe `TransactionRow`, `SyncState`, `TransactionFilter`.                     |
-| `selectors.ts`    | Murni: `accountBalances(accounts, view)` → `Map<accountId, saldo>`, `flexibleSpending(view, categories, {periodStart, today})` → `{spentBeforeToday, spentToday}`. |
-| `queries.ts`      | `useTransactionsView(filter?)` (TanStack Query, `networkMode: 'always'`, dibaca ulang saat `transactions`/`outbox` berubah).                                       |
-| `sync-trigger.ts` | `setSyncTrigger(fn \| null)`, `requestSync()`. Didaftarkan `useTransactionSync()` (§4.9); repositori tidak mengimpor `lib/sync`.                                   |
-| `time.ts`         | `toOffsetIso(date, offsetMinutes?)` → ISO 8601 ber-offset zona perangkat.                                                                                          |
+| File              | Isi                                                                                                                                                                                                                                                        |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `repository.ts`   | Tulis: `recordTransaction(draft, now?)` → `id`, `editTransaction(id, edit)`, `deleteTransaction(id)`, `discardOperation(clientId)`.                                                                                                                        |
+| `view.ts`         | Baca: `listTransactionsView(filter?)`, `getTransactionRow(id)`, `overlayRow` (murni). Tipe `TransactionRow`, `SyncState`, `TransactionFilter`.                                                                                                             |
+| `selectors.ts`    | Murni: `accountBalances(accounts, view)` → `Map<accountId, saldo>`, `flexibleSpending(view, categories, {periodStart, today})` → `{spentBeforeToday, spentToday}`, predikat `countsAsFlexibleSpend(row, flexibleIds)` + `flexibleCategoryIds(categories)`. |
+| `queries.ts`      | `useTransactionsView(filter?)` (TanStack Query, `networkMode: 'always'`, dibaca ulang saat `transactions`/`outbox` berubah).                                                                                                                               |
+| `sync-trigger.ts` | `setSyncTrigger(fn \| null)`, `requestSync()`. Didaftarkan `useTransactionSync()` (§4.9); repositori tidak mengimpor `lib/sync`.                                                                                                                           |
+| `time.ts`         | `toOffsetIso(date, offsetMinutes?)` → ISO 8601 ber-offset zona perangkat.                                                                                                                                                                                  |
 
 **Model baca: cermin + overlay.** Penyimpanan lokal = cermin server (store `transactions`, termasuk tombstone) + operasi outbox. `TransactionRow = TransactionDto + { syncState, onServer, operation }`:
 
@@ -292,6 +293,8 @@ Tidak ada gerbang kunci di aplikasi (D-26); data lokal dan access token di memor
 Mengubah atau menghapus baris menutup catatan `conflict`/`rejected` miliknya (pengguna sudah menindaklanjuti). `editTransaction` melempar untuk id tak dikenal/sudah dihapus; `deleteTransaction` idempoten. Setiap tulis: `notifyDataChanged('outbox')` lalu `requestSync()`.
 
 **Saldo dan U lokal.** Baris dihitung bila `deletedAt === null` dan (`onServer` atau `syncState === 'pending'`), sehingga `rejected` yang tak pernah sampai ke server tidak ikut (server pun tidak menghitungnya). U = pengeluaran kategori fleksibel bersumber `manual` atau `recurring` (BR-2); `adjustment` tidak dihitung. `kind` kategori yang berlaku sekarang dipakai untuk seluruh periode (A-17). Tabel kasus `test/lib/transactions/selectors.test.ts` sama dengan e2e BE-4/BE-6.
+
+Aturan "baris yang dihitung sebagai belanja fleksibel" hanya ada di `countsAsFlexibleSpend` (tanpa syarat tanggal; pemanggil memotong periode). Pemakainya: `flexibleSpending` (U Beranda/Anggaran) dan `envelopeUsage` (terpakai amplop, §5.1). Jangan menyalin kondisinya di tempat lain. Tes paritas di `test/lib/budgets/envelope.test.ts`: untuk baris campuran yang sama dan semua kategori fleksibel ber-jatah, Σ `used` amplop = `spentBeforeToday + spentToday`.
 
 ### 4.11 Catatan tes IndexedDB dan sinkron
 
@@ -322,6 +325,32 @@ Mengubah atau menghapus baris menutup catatan `conflict`/`rejected` miliknya (pe
     - `today` setelah `periodEnd` (proyeksi offline, F02-5): `periodAfter`, atau `periodFor` bila hari ini sudah melewatinya juga; `income`/`fixedTotal` disalin; S = `savingsNeed(primaryGoal)` hari ini; F = `flexibleFund`. `projected: true`.
     - `spending = { spentBeforeToday, spentToday }` harus dihitung untuk periode dari `resolveBudgetPeriod` (diekspor untuk itu).
   - `previewOnboarding({ income, fixedTotal, goal, today, periodStartDay })` → `{ F, S, limit, rejected, maxRealistic }` (B_h tanpa pengeluaran di periode yang memuat `today`; BR-5).
+- **Pemakaian amplop** (`src/lib/budgets/envelope.ts`, F06-4, A-S3-7)
+  - `envelopeUsage({ allocations, categories, rows, period: { start, today } })` (murni) → per kategori fleksibel yang punya jatah, urut `allocations`: `{ categoryId, allocated, used, remaining, percent, exhausted }`.
+    - `used` = Σ baris `countsAsFlexibleSpend` (§4.10) kategori itu dengan `occurredOn ∈ [start, today]`, termasuk antrean.
+    - `remaining = allocated − used` (negatif = lebihnya); `percent = floor(used·100/allocated)`, boleh > 100, 0 bila jatah 0; `exhausted = allocated > 0 && used ≥ allocated` (tepat 100% sudah habis, tanpa ambang 80%).
+    - Tidak masuk: jatah `null`, kategori tanpa jatah, kategori `fixed` (termasuk yang berganti jadi tetap, A-17). Kategori fleksibel yang diarsipkan tetap dihitung bila masih memegang jatah.
+  - `defaultAllocations(categories)`: jatah default kategori fleksibel aktif (`monthlyLimit`, D-11), untuk periode proyeksi.
+  - `useEnvelopeUsage()` → `{ usage, exhaustedCategoryIds, isPending }`. Periode dan tanggal sama dengan `useDailyLimit`; semua dari data perangkat (`useBudget`, `useCategories`, `useTransactionsView`), jadi jalan offline dan berubah seketika setelah mencatat. Periode proyeksi memakai `defaultAllocations`. Tidak me-refetch anggaran (tugas `useDailyLimit`).
+
+### 5.2 Transaksi berulang (`src/lib/recurring/`, F08, A-S3-4)
+
+| File         | Isi                                                                                                                                                                                                                                                                                 |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `api.ts`     | `loadRecurringRules(params)` (`GET /recurring`), `createRecurringRule`, `updateRecurringRule(id, input)` (termasuk `paused`), `deleteRecurringRule` (204), `fetchUpcomingRecurring({ days })` (`GET /recurring/upcoming`), `cacheRecurringRule`/`uncacheRecurringRule` (kv).        |
+| `queries.ts` | `useRecurringRules(params)` (`{ ...query, readOnly }`), `useUpcomingRecurring({ days })`, `useSaveRecurring`, `usePauseRecurring`, `useDeleteRecurring`. Kunci `['recurring']` (induk semua kueri berulang), `recurringRulesQueryKey(params)`, `upcomingRecurringQueryKey(params)`. |
+| `errors.ts`  | `mapRecurringError(error)` → `{ <field>?, form? }`: `attr` yang merupakan field `RecurringRuleInput` jadi pesan field; sisanya (`recurringLimitReached`, 404, `paused`) jadi `form`. Jaringan → `NETWORK_ERROR_MESSAGE`.                                                            |
+
+- **Daftar:** parameter bawaan `status=all&isPaginate=false&orderBy=createdAt:DESC` selalu dikirim (sama dengan bawaan `BaseService` BE, agar urutan offline = urutan server); parameter pemanggil menimpa. Maksimal 50 aturan (A-S3-5), jadi layar memakai daftar lengkap dan menyaring di klien.
+- **Cache offline baca-saja** (kv `recurring.list`, pola `useBudget`): hanya respons daftar lengkap yang menimpa kv (satu kunci, tanpa cache parsial). `navigator.onLine === false` atau galat jaringan → kv bila pernah ditulis, selain itu error jaringan diteruskan; error server tidak ditutupi cache. Hasil dari kv diturunkan meniru server: saring `status` (`paused` = `pausedAt ≠ null`), urut `orderBy` (`null` terakhir untuk ASC, pertama untuk DESC, seperti PostgreSQL), paginasi dengan `meta`. `readOnly = !online || source === 'cache'`; koneksi kembali saat menampilkan cache → ambil ulang.
+- **Mutasi hanya online:** offline ditolak di klien sebagai `ApiError` `network_error` tanpa request (selain UI menonaktifkan lewat `readOnly`). Sukses → aturan di-upsert/dihapus di kv lalu `invalidateQueries(['recurring'])` (daftar + upcoming). Anggaran/batas harian tidak di-invalidate: aturan tidak membuat transaksi seketika; transaksi hasil worker masuk lewat pull sinkron biasa (§4.9).
+- **Upcoming** tidak di-cache; `networkMode` bawaan sehingga kueri ditahan selama offline.
+
+### 5.3 Batas harian dari server (`src/lib/daily-limit/server.ts`, F07, T7)
+
+- `fetchServerDailyLimit(date?)` → `GET /daily-limit` (`?date=` hanya bila diisi). `useServerDailyLimit({ enabled, date? })` → `{ dailyLimit: DailyLimitDto, source: 'server' | 'cache' }`; kunci `['dailyLimit', 'server', date ?? today]` dengan `today` dari `useToday(user.timezone)`, jadi berganti pada tengah malam lokal.
+- Cache kv `dailyLimit.server`: ditulis hanya dari hasil `source: 'live'`; dibaca (offline tanpa request, atau setelah galat jaringan) hanya bila yang diminta hari ini **dan** `cached.date === today` sesi. Snapshot tanggal lampau tidak di-cache. Error server (`budgetNotFound`, `incomeRequired`) tidak ditutupi cache.
+- Hanya dipakai Beranda sebagai pengganti sementara selama riwayat lokal belum lengkap (§7.5). Angka server hanya menghitung transaksi yang sudah tersinkron (A-S3-3).
 
 ## 6. Kontrak API dan error
 
@@ -347,8 +376,8 @@ Mengubah atau menghapus baris menutup catatan `conflict`/`rejected` miliknya (pe
 
 - Rute grup `(authenticated)` dirender di dalam `AppShell` (`src/components/layout/app-shell.tsx`): satu kolom `max-w-md` di tengah, mobile-first, dengan padding `env(safe-area-inset-*)` untuk poni dan home indicator. Efektif penuh di perangkat setelah `index.html` memakai `viewport-fit=cover`.
 - `AuthenticatedLayout` (`src/routes/(authenticated)/route.tsx`) memasang `useSessionRecovery()` (§3.9) dan `useTransactionSync()` (§4.9), lalu merender `AppShell`. Di atas konten, `AppShell` menampilkan `OfflineBanner` lalu `SyncIndicator` (penanda belum tersinkron / perlu tindakan, §4.9).
-- Navigasi bawah (`BottomNav`) dibentuk dari `NAV_ITEMS` (`src/components/layout/nav-items.ts`): Beranda, Akun, Kategori, Profil. Komponen **disembunyikan bila item < 2**. Item fitur ditambahkan di `NAV_ITEMS`, bukan di komponen. Item `/` aktif hanya pada path persis.
-- Daftar rute: `(auth)` = `/sign-in`, `/sign-up` (publik); `(authenticated)` = `/`, `/accounts`, `/categories`, `/profile`, ditambah rute Sprint 2 `/transactions` (§7.11), `/onboarding` (§7.12), `/goals` (§7.13), dan `/budget` (§7.14). Rute Sprint 2 baru masuk `routeTree.gen.ts` dan navigasi bawah saat subtask integrasi (K-12, D-37). Guard: §3.6; buka offline: §3.9.
+- Navigasi bawah (`BottomNav`) dibentuk dari `NAV_ITEMS` (`src/components/layout/nav-items.ts`): Beranda, Riwayat, Anggaran, Target, Profil (5 slot penuh, K-12/D-37). Komponen **disembunyikan bila item < 2**. Item fitur ditambahkan di `NAV_ITEMS`, bukan di komponen. Item `/` aktif hanya pada path persis. Layar kelola tanpa slot (Akun, Kategori, Transaksi berulang) dibuka dari Profil (`ManageLinks`, §7.8).
+- Daftar rute: `(auth)` = `/sign-in`, `/sign-up` (publik); `(authenticated)` = `/`, `/accounts`, `/categories`, `/profile`, rute Sprint 2 `/transactions` (§7.11), `/onboarding` (§7.12), `/goals` (§7.13), `/budget` (§7.14), dan rute Sprint 3 `/recurring` (§7.15). Rute baru masuk `routeTree.gen.ts` (dan tautan masuknya) di subtask integrasi sprint. `test/routes/routes.test.tsx` memeriksa semua rute terdaftar dan dirender di dalam `AppShell`. Guard: §3.6; buka offline: §3.9.
 - **`src/routeTree.gen.ts` di-commit.** Dev server dan `pnpm generate-routes` (`tsr generate`) menulisnya; setiap menambah, memindah, atau menamai ulang rute, jalankan perintah itu dan commit hasilnya, kalau tidak tipe `<Link to>` tidak mengenal rute baru. Komponen lokal rute berada di `-components/` (diabaikan generator).
 
 ### 7.1 Komponen UI dasar (`src/components/ui`)
@@ -415,19 +444,25 @@ Mengubah atau menghapus baris menutup catatan `conflict`/`rejected` miliknya (pe
 
 Inti produk (PRD §8): **B_h hari ini adalah angka terbesar di layar**, berwarna status, dan mencatat transaksi cukup satu ketukan dari sini.
 
-- **Urutan layar:** sapaan (`h1` "Halo, {nama}") → kartu batas harian → total saldo → tombol **Catat** mengambang. Kartu "kategori aktif" dan tautan aksi cepat Sprint 1 dihapus; Akun dan Kategori dibuka dari navigasi (D-37) dan dari tautan "Kelola akun" di kartu saldo.
+- **Urutan layar:** sapaan (`h1` "Halo, {nama}") → kartu batas harian → catatan riwayat belum lengkap (bila ada) → kartu pengingat tagihan (bila ada) → total saldo → tombol **Catat** mengambang. Kartu "kategori aktif" dan tautan aksi cepat Sprint 1 dihapus; Akun dan Kategori dibuka dari Profil (D-37) dan dari tautan "Kelola akun" di kartu saldo.
 - **Kartu batas harian** (`daily-limit-card.tsx`), dari `useDailyLimit()` (§7.5.1):
   - `Rp` kecil + B_h besar (`font-light`, mengecil menurut panjang angka) berwarna status D-02: hijau = `good` "Aman", kuning = `warn` "Waspada", merah = `bad` "Melewati batas". Warna lewat `STATUS_STYLE` (`components/budget/status.ts`) dan `StatusBadge`; teks kuning memakai `warn-ink` (kontras).
   - Batang tipis terpakai/B_h (dekoratif, `aria-hidden`); di bawahnya "Terpakai hari ini" dan "Sisa hari ini" (negatif menjadi "Lewat batas" berwarna `danger`), lalu "Sisa dana periode … , N hari lagi".
   - `projected` (periode berjalan belum ada di server): lencana "Perkiraan" dan kalimat penjelas. B_h 0 (dana fleksibel habis) mendapat kalimat tersendiri.
+  - **Perbandingan rencana awal (F07-2, D-05):** di bawah terpakai/sisa, "Rencana awal Rp X/hari." lalu "Hari ini Rp Y lebih tinggi dari rencana.", "… lebih rendah dari rencana.", atau "Hari ini sesuai rencana." (`data-testid="plan-comparison"`). `X = view.initialPlan` (floor(F / totalDays) dari engine), `Y = |view.limit − view.initialPlan|`. Arah ditulis dengan kata; warna (`brand` / `warn-ink`) hanya penguat. Angka ikut sumber kartu yang aktif (lokal, proyeksi, atau server).
   - **Tanpa pemasukan** (`budget` null atau `income` null, F02-4): kartu "Isi pemasukan untuk melihat batas harian" dengan tombol "Lanjutkan penyiapan" → `/onboarding`. Pencatatan tetap bisa.
   - Memuat: kerangka berdenyut (`role="status"`). Gagal (anggaran, kategori, atau riwayat belum pernah termuat): "Batas harian belum bisa dimuat" + "Coba lagi".
 - **Total saldo** (`balance-summary.tsx`): saldo awal + transaksi lokal per akun aktif lewat `accountBalances` (cermin + antrean), jadi berubah seketika setelah mencatat dan tetap benar offline. Selama riwayat belum terbaca, saldo server (`account.balance`) dipakai. Tanpa akun aktif: ajakan "Tambah akun pertama". Data akun dari cache diberi catatan.
 - **Riwayat belum lengkap:** `useHistoryReady()` membaca kv `sync.transactions.initialPulled`. Selama `false` (perangkat baru, tarikan pertama belum selesai) Beranda menampilkan catatan bahwa saldo dan batas harian masih bisa berubah, karena keduanya dihitung dari riwayat lokal.
+- **Fallback `GET /daily-limit` (T7, A-S3-3):** `useServerDailyLimit({ enabled: !historyReady && online })` (§5.3). Hasilnya dipakai hanya bila fallback aktif **dan** `dailyLimit.date` = `today` sesi (zona server dan sesi bisa beda dekat tengah malam, D-06). Kartu lalu memakai seluruh angka dari DTO yang sama (`limit`, `remainingToday`, `remainingPeriod`, `status`, `initialPlan`, `daysLeft`, `spentToday`; `projected: false`), tidak dicampur angka lokal, dengan catatan "Menyinkronkan riwayat transaksi, angka dari server. Catatan yang belum terkirim belum dihitung."; catatan Beranda menjadi "… saldo bisa berubah." (saldo tetap lokal).
+  - Pilihan kartu (kerangka / galat / kartu / "Isi pemasukan") tetap dari `useDailyLimit()`; server hanya mengganti angka. 404/400 server (tanpa anggaran/`income`) diabaikan, jadi onboarding otomatis dan kartu "Isi pemasukan" tidak berubah. Server galat atau belum menjawab → angka lokal tanpa pesan galat.
+  - Begitu `initialPulled` menjadi `true`, fallback mati dan kartu langsung memakai angka lokal pada elemen yang sama (tanpa kerangka). Offline atau riwayat siap: tidak ada request `/daily-limit`.
+- **Pengingat tagihan (F08-3, K-S3-6a, `upcoming-bills-card.tsx`):** `useUpcomingRecurring({ days: 7 })`, hanya `remind === true` (BE: tagihan tetap, `daysUntil ≤ 2`; FE tidak menghitung jadwal), urut `dueOn` lalu `name`, maksimal 3. Butir "<nama> · Rp X · hari ini/besok/2 hari lagi"; judul "Tagihan segera jatuh tempo", tautan "Kelola" → `/recurring`, `section` berlabel "Pengingat tagihan". Tidak dirender bila offline, galat, atau tanpa butir `remind` (bukan informasi kritis).
 - **Catat (F05-3):** tombol pill hijau tua "Catat" (`aria-label` "Catat transaksi") menempel di atas navigasi bawah (`sticky`, mengikuti safe area) dan membuka `RecordSheet`: `Sheet` berisi `TransactionForm` (§7.9).
   - Akun dan kategori dari `useAccounts`/`useCategories` (cache perangkat saat offline); `lastUsedAccountId`/`lastUsedCategoryId` dari `findLastUsed` (waktu dibuat terbaru; transfer, penyesuaian, dan yang terhapus diabaikan).
   - Simpan = `recordTransaction(input)` (§4.10): hanya menulis ke outbox lalu menutup sheet, tanpa menunggu jaringan. Gagal menulis → pesan di form. Tanpa akun aktif, sheet menjelaskan dan menautkan ke `/accounts`.
   - Sheet hanya dirender saat terbuka, jadi isian dan pesan galat bersih di setiap pembukaan.
+  - **Jatah habis (F06-4):** `RecordSheet` meneruskan `useEnvelopeUsage().exhaustedCategoryIds` ke `TransactionForm` (§7.9); tetap jalan offline.
   - **Jumlah ketukan:** setelah nominal, kategori (1) + Simpan (2). Dengan pintasan 5rb–50rb, total 3 ketukan dari Beranda terbuka. Dicek di `test/routes/home`.
 - **`?aksi=catat` (F05-7):** `validateSearch` menerima hanya `aksi: 'catat'` (nilai lain dibuang). Beranda membuka sheet lalu `navigate({ to: '/', search: {}, replace: true })` supaya muat ulang atau tombol kembali tidak membukanya lagi. Berfungsi dari shortcut PWA (§4.2), juga offline karena hanya membaca penyimpanan lokal. Tujuan `/?aksi=catat` setelah login tetap dihormati (guard menyimpannya di `redirect`).
 - **Onboarding otomatis sekali (D-33, K-7a):** `useAutoOpenOnboarding` mengalihkan (`replace`) ke `/onboarding` bila **online**, anggaran berasal dari **server** dan `null` (belum pernah ada), serta kv `onboarding.dismissed` belum `true`. Penanda sesi tab (`sessionStorage` `batas-harian:onboarding-auto-opened`) menjaga "sekali": kembali dari onboarding tanpa menyelesaikannya tidak melempar lagi. Form catat yang sedang dibuka (mis. dari shortcut) menghabiskan jatah itu tanpa mengalihkan. Anggaran dari cache tidak memicu (onboarding online-saja, A-14). Rute dipanggil lewat `navigate({ href: '/onboarding' })`, bukan `to`, karena rute itu baru masuk `routeTree.gen.ts` saat integrasi (G4).
@@ -440,7 +475,7 @@ Inti produk (PRD §8): **B_h hari ini adalah angka terbesar di layar**, berwarna
   - **Periode habis sementara data anggaran lama:** bila `projected` dan online, anggaran diambil ulang (server membuat periode baru dengan menyalin periode terakhir, F02-5); hasilnya menggantikan proyeksi.
   - `isError` hanya bila kueri belum pernah punya data (gagal ambil ulang dengan data lama bukan galat tampilan).
 - **Tengah malam:** `useToday(timeZone)` (`today.ts`) menghitung tanggal lokal lewat `toLocalDate` engine dan memasang `setTimeout` sampai tengah malam lokal berikutnya (`msUntilNextLocalDay`, hari dianggap 24 jam; zona Indonesia tanpa DST). Saat timer berbunyi tanggal dihitung ulang dan timer dipasang lagi. `visibilitychange` ke `visible` juga menghitung ulang, karena peramban menahan timer di tab latar atau saat perangkat tidur. Efeknya: N berkurang, `s` hari kemarin menjadi `U_prev`, B_h dihitung ulang tanpa memuat ulang halaman.
-- **Tes:** `test/lib/daily-limit` (tanggal lokal per zona, timer tengah malam dengan fake timers, kombinasi sumber data, proyeksi, galat) dan `test/routes/home` (Beranda utuh dengan IndexedDB palsu dan API yang selalu gagal: simpan offline mengubah sisa, status, dan saldo seketika; `?aksi=catat`; kartu tanpa pemasukan; perkiraan; onboarding otomatis).
+- **Tes:** `test/lib/daily-limit` (tanggal lokal per zona, timer tengah malam dengan fake timers, kombinasi sumber data, proyeksi, galat, kueri server dan cache kv) dan `test/routes/home` (Beranda utuh dengan IndexedDB palsu dan API yang selalu gagal: simpan offline mengubah sisa, status, dan saldo seketika; `?aksi=catat`; kartu tanpa pemasukan; perkiraan; onboarding otomatis; perbandingan rencana awal; fallback server dan peralihannya ke lokal; pengingat tagihan; chip "Jatah habis").
 
 ### 7.6 Layar akun / dompet (`/accounts`, F04)
 
@@ -489,7 +524,12 @@ Inti produk (PRD §8): **B_h hari ini adalah angka terbesar di layar**, berwarna
 
 - Satu kolom: **Akun** (nama, username, email read-only), **Preferensi** (zona waktu, tanggal mulai periode), **Sesi** (Keluar), **Zona berbahaya** (Hapus akun). Aksinya: `signOutAction` dan `deleteAccountAction` (§3.2).
 - Formulir mengirim `PATCH /me` hanya dengan field yang berubah (`diffProfile`), dinormalisasi seperti BE (trim nama; username trim + huruf kecil). Error server dipetakan per field lewat `attr` (`usernameTaken` selalu ke field username), sisanya pesan umum (`mapProfileError`).
+- **Kelola data** (`-components/manage-links.tsx`): tautan Akun keuangan (`/accounts`), Kategori (`/categories`), Transaksi berulang (`/recurring`), masing-masing dengan teks bantu. Layar ini tidak punya slot di navigasi bawah (K-12, T8).
 - Zona waktu: Asia/Jakarta, Asia/Makassar, Asia/Jayapura di atas, lalu `Intl.supportedValuesOf('timeZone')` (tanpa dukungan Intl hanya tiga zona Indonesia). Tanggal mulai periode 1–31 dengan keterangan clamp D-06 dan catatan "berlaku untuk periode berikutnya" (A-6; logika efeknya di S2/S3).
+- **Zona waktu berlaku besok (D-06, kontrak sprint3 §5):** `PATCH /me { timezone }` tidak mengubah `user.timezone`; respons membawa `pendingTimezone: { timezone, effectiveOn } | null`. Seluruh FE tetap memakai `user.timezone` sesi (`useToday`, batas harian, `occurredAt`); zona berpindah hanya setelah worker server menerapkannya dan profil diambil ulang.
+  - Pemilih zona menampilkan zona _pilihan_ = `pendingTimezone?.timezone ?? timezone` (`chosenTimezone`, `lib/profile/form.ts`) dan `diffProfile` membandingkan dengan nilai itu, sehingga memilih zona efektif lewat formulir biasa menghapus pending. Teks bantu "Perubahan zona waktu berlaku mulai besok."
+  - Bila ada pending: catatan "Zona waktu akan berganti ke <label zona> mulai <Rabu, 23 Desember 2026>." (`timeZoneLabel`, `formatLongDate` di `lib/profile/timezones.ts`; diformat di UTC agar `LocalDate` tidak bergeser) dan tombol **Batalkan** (`PATCH { timezone: user.timezone }`, nonaktif offline). Catatan tetap tampil offline (dari sesi/cache). Respons sukses dipasang ke cache query `['me']` dan sesi (`updateSessionUser`, §3.2).
+  - **Muat ulang profil** (`lib/profile/pending-timezone.ts`, dipasang sekali oleh `AuthProvider`): `isPendingTimezoneDue(user, now)` = `effectiveOn ≤` hari ini menurut zona sesi. Pemicu: saat dipasang, status sesi berubah menjadi `authenticated` (buka aplikasi, masuk, kembali dari offline), dan `visibilitychange` → `visible`; rotasi token dan polling bukan pemicu. Syarat: `authenticated`, online, pending jatuh tempo. Lalu `GET /me` (single-flight) → `updateSessionUser` → `useToday` dan batas harian pindah zona. Gagal diabaikan (dicoba pada pemicu berikutnya); respons yang sama (worker belum menerapkan) tidak mengubah sesi.
 - Halaman menampilkan profil dari store sesi dan menyegarkannya dari `GET /me` saat dibuka (online dan masih ada pengguna di store). Isian yang belum disentuh ikut diperbarui; isian yang sedang diedit tidak ditimpa. Offline: baca-saja; simpan, keluar, dan hapus akun dinonaktifkan.
 - Setelah keluar atau hapus akun, dokumen dimuat ulang penuh ke `/sign-in` (`profileNavigation.toSignIn`) agar seluruh state memori terbuang; hapus akun menambahkan `?deleted=1`. Kueri `/me` dinonaktifkan begitu pengguna hilang dari store: cache query dikosongkan saat sesi berakhir, dan pengambilan ulang tanpa token akan menghasilkan 401 yang memicu pengalihan `?redirect=/profile`, menimpa pengalihan keluar.
 
@@ -515,6 +555,8 @@ kosong pun cukup 3 ketukan (pintasan, kategori, Simpan).
 - `CategoryChips`: kategori aktif; yang terakhir dipakai paling depan (**tidak** dipilih otomatis,
   agar kategori tidak salah tanpa disadari), fleksibel di atas, tagihan tetap (`fixed`) di bawah
   dengan label "Tagihan tetap". Kategori terarsip hanya muncul bila sedang terpilih (edit).
+  `exhaustedCategoryIds?: ReadonlySet<string>` (juga prop `TransactionForm`) menambah label teks
+  "Jatah habis" pada chip (ikut nama aksesibel, bukan hanya warna); chip tetap bisa dipilih (F06-4).
 - `AccountPicker`: chip beserta ikon akun. Akun awal dari `resolveDefaultAccountId` (akun
   terakhir dipakai bila aktif, selain itu akun aktif pertama), dihitung saat render sehingga ikut
   data akun yang baru termuat.
@@ -589,7 +631,7 @@ menjadi kunci `fixedItems[i][field]` untuk prop `errors` editor; error `fixedIte
   - `conflict` (edit kalah): "Diubah di perangkat lain; versi server dipakai." + **Terima versi server** (`discardOperation(clientId)`). Bila baris sudah dihapus di perangkat lain: "Dihapus di perangkat lain; perubahanmu tidak dipakai." + **Tutup**; baris tombstone tidak bisa dibuka.
   - `rejected`: pesan = `operation.lastError` (sudah dipetakan dari kode server oleh `pushTransactions`). **Perbaiki** membuka form berisi perubahan yang ditolak (`operation.data`) dan menyimpannya lewat `editTransaction` (operasi baru; catatan lama ditutup oleh repositori). Untuk `delete` yang ditolak: **Coba lagi** (`deleteTransaction`). **Buang** = `discardOperation`. Transfer/penyesuaian yang ditolak hanya bisa **Buang**.
 - **Offline:** catatan "Kamu sedang offline…" (`useOnlineStatus`); membaca, mengubah, menghapus tetap jalan dari perangkat dan antre.
-- **Belum ada:** entri navigasi bawah "Riwayat" dan tautan masuk (K-12), ditambahkan subtask integrasi bersama `routeTree.gen.ts`.
+- **Masuk:** navigasi bawah "Riwayat" (K-12). Baris `recurring` (hasil worker) ditandai "Berulang" dan bisa diubah/dihapus seperti manual (§6).
 
 ### 7.12 Onboarding (`/onboarding`, `src/routes/(authenticated)/onboarding`, `src/lib/onboarding`, F02)
 
@@ -630,11 +672,11 @@ Rute `/goals` (terproteksi). Daftar dan mutasi memakai `useGoals`, `useSaveGoal`
 - `today` pratinjau = hari ini di zona waktu pengguna (`toLocalDate` engine, `user.timezone`),
   `periodStartDay` dari `user`.
 
-Navigasi "Target" dan `routeTree.gen.ts` menyusul di subtask integrasi (K-12). Kode error BE-8 baru (`deadlineNotAllowed`, `goalArchived`, `goalPrimaryConflict`) ditampilkan lewat `detail` server (§5.1).
+Masuk dari navigasi bawah "Target" (K-12). Kode error BE-8 baru (`deadlineNotAllowed`, `goalArchived`, `goalPrimaryConflict`) ditampilkan lewat `detail` server (§5.1).
 
 ### 7.14 Layar anggaran dan amplop (`/budget`, F02-5, F06-3, F06-5)
 
-- **Rute** `src/routes/(authenticated)/budget/index.tsx` (+ `-components/`). Tidak ada fungsi `lib` baru: data dari `useBudget`, `useSaveBudget`, `useSetAllocation`, `useMoveAllocation` (§5.1), `useCategories`, `useGoals`, `useTransactionsView`.
+- **Rute** `src/routes/(authenticated)/budget/index.tsx` (+ `-components/`). Data dari `useBudget`, `useSaveBudget`, `useSetAllocation`, `useMoveAllocation`, `useEnvelopeUsage` (§5.1), `useCategories`, `useGoals`, `useTransactionsView`.
 - **Isi layar** (atas ke bawah): periode (`1 Des – 31 Des 2026 · 31 hari`, lencana "Periode transisi"), `BudgetSummaryCard` (F, B_h, status D-02), "Periode ini" (pemasukan, tagihan tetap, tabungan S), "Amplop" (jatah per kategori fleksibel).
 - **B_h** = `computeDailyLimitView` dengan U dari `flexibleSpending(rows, categories, { periodStart, today })` (cermin + overlay outbox, jadi transaksi yang belum tersinkron ikut). Kartu menampilkan skeleton sampai transaksi dan kategori terbaca. Kategori gagal dimuat: B_h `–`, F tetap tampil. `today` dari `toLocalDate` memakai zona waktu sesi.
 - **F untuk tampilan** = `remainingPeriod` dari `computeDailyLimitView` tanpa pengeluaran (sama dengan `flexibleFund` server pada periode berjalan; pada proyeksi, F dihitung ulang). Tidak ada rumus F/S ganda di layar. S proyeksi = `savingsNeed` target tabungan utama hari ini (D-31), 0 untuk batas belanja.
@@ -648,9 +690,30 @@ Navigasi "Target" dan `routeTree.gen.ts` menyusul di subtask integrasi (K-12). K
   - Atur jatah: validasi klien meniru server (`allocationCeiling`): kenaikan jatah tidak boleh membuat Σ > max(F, 0) (pesan `allocationExceedsFund` + "Maksimal Rp …"); menurunkan atau mempertahankan jatah selalu boleh walau `overAllocated`. Kosong/0 ditolak; "Hapus jatah" mengirim `amount: null`. Galat server per `attr` (`amount`, `categoryId`, `fromCategoryId`, `toCategoryId`) lewat `mapEnvelopeError`.
   - "Pindahkan jatah": dari (jatah > 0), ke (fleksibel aktif selain asal), jumlah ≤ jatah asal. Σ tidak berubah.
   - Pemasukan belum diisi: jatah tidak bisa diatur (`incomeRequired`).
+  - **Terpakai dan jatah habis (F06-4):** tiap amplop ber-jatah menampilkan "Terpakai Rp X · Sisa Rp Y" (atau "Lebih Rp Y") dari `useEnvelopeUsage` (§5.1), bar progres (`aria-hidden`; angkanya sudah teks), dan `StatusBadge` "Jatah habis" (`warn` tepat habis, `bad` bila lebih). Di atas daftar: "Jatah <nama> sudah habis. Kamu tetap bisa mencatat pengeluaran." Hanya peringatan; pencatatan dan alur jatah tidak diblokir.
 - **Offline (A-14):** `useBudget().readOnly` (offline atau data dari cache kv): semua baris tidak bisa diketuk, tombol "Pindahkan jatah" nonaktif, catatan "Mode baca-saja". Kembali online: data server menggantikan cache otomatis.
 - **Teks kategori (D-11):** hint jatah di form kategori dan subjudul baris kategori kini "Jatah default untuk periode berikutnya" (jatah periode ini diatur di Anggaran).
 - **Tes:** `test/routes/budget/` (`envelopes`, `budget-view`, `budget-page`). Tes halaman memetakan `toLocalDate` ke 2026-11-10 lewat `jest.mock`.
+
+### 7.15 Layar Transaksi berulang (`/recurring`, F08, `src/routes/(authenticated)/recurring/`)
+
+| File (`-components/`)      | Isi                                                                                                                                                            |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `recurring-page.tsx`       | Kontainer: daftar aktif/dijeda, notice offline/batas, aksi jeda/lanjutkan/hapus (`ConfirmDialog`), galat aksi di atas daftar.                                  |
+| `recurring-card.tsx`       | Satu aturan: nama, jenis · akun · kategori, nominal, jadwal, "Berikutnya", badge Dijeda, peringatan `lastError`, tombol aksi ber-`aria-label` "<Aksi> <nama>". |
+| `recurring-form-sheet.tsx` | Kontainer form: akun/kategori, validasi, POST atau PATCH parsial, pemetaan error server.                                                                       |
+| `recurring-form.tsx`       | Isian form (presentasional).                                                                                                                                   |
+| `recurring-values.ts`      | Murni: deskripsi jadwal, tanggal ramah, nilai awal, validasi, `diffRecurring`, `placeErrors`, `groupRules`, `RECURRING_RULE_LIMIT`.                            |
+
+- **Masuk:** dari Profil (`ManageLinks`) dan tautan "Kelola" kartu pengingat Beranda; tidak ada slot navigasi bawah (K-12).
+- **Data:** `useRecurringRules()` tanpa parameter (daftar lengkap, mengisi cache kv); aktif/dijeda dipisah di klien (`groupRules`: aktif urut `nextRunOn` lalu nama, dijeda mengikuti urutan server). Nama akun/kategori dari `useAccounts`/`useCategories`. "Hari ini" = `useToday(resolveTimeZone(user.timezone))`.
+- **Baca-saja (A-S3-4):** `readOnly` menonaktifkan Tambah, Jeda/Lanjutkan, Ubah, Hapus, dan menampilkan banner. **Batas 50** (A-S3-5) dihitung dari aktif + dijeda: Tambah nonaktif + notice (`aria-describedby`); 409 `recurringLimitReached` tetap tampil di atas form.
+- **Tampilan:** jadwal "Setiap hari", "Setiap <Senin..Minggu>" (`dayOfWeek` ISO), "Setiap bulan tanggal N", N ≥ 29 ditambah "(bulan pendek: hari terakhir)" (F08-5). Tanggal berikutnya = `nextRunOn` server ("Hari ini", "Besok", "Jumat, 25 Des", tahun lain dengan tahun); FE tidak menghitung jadwal. `lastError` → "Transaksi terakhir gagal dibuat." + pesan katalog (`lib/errors/map.ts`; kode tak dikenal "Penyebabnya belum dikenali."), tidak pernah kode mentah.
+- **Form:** Jenis (segmen; terkunci saat mengubah), Nama (≤ 50), Nominal (`NominalField`), Akun (`AccountPicker`: aktif + akun terpilih bila diarsipkan, A-16), Kategori (`CategoryChips`, hanya Pengeluaran, wajib), Frekuensi, Hari (chip Senin–Minggu) atau Tanggal (1–31 dengan petunjuk bulan pendek), Tanggal mulai (`min` hari ini), Catatan (≤ 200, kosong → `null`).
+  - Aturan baru: Pengeluaran, akun bawaan (`resolveDefaultAccountId`), Bulanan tanggal hari ini, mulai hari ini. POST selalu lengkap sesuai `RecurringRuleInput`; field jadwal yang tidak dipakai `null`, `categoryId: null` untuk Pemasukan.
+  - Mengubah (F08-4): catatan "Perubahan hanya berlaku untuk kemunculan berikutnya."; PATCH hanya field yang berubah, `type` tidak pernah dikirim. Tanggal mulai hanya tampil bila frekuensi/hari diubah, nilainya `max(startOn lama, hari ini)`. Tanpa perubahan → sheet tertutup tanpa request.
+  - Kirim ganda dicegah `submittingRef`/`actingRef` (pola S1). Error server per `attr` (`mapRecurringError`); error untuk field yang sedang tidak tampil dipindah ke pesan form (`placeErrors`, `role="alert"`).
+- **Tes:** `test/routes/recurring/` (`recurring-page`, `recurring-values`), `test/lib/recurring/`.
 
 ## 8. Verifikasi manual terhadap API nyata
 

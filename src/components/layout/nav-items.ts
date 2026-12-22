@@ -9,8 +9,8 @@ export type NavItem = {
   icon?: NavIconName
 }
 
-// Navigasi bawah AppShell (K-12); tampil setelah ada minimal dua item. Akun dan
-// Kategori dibuka dari Profil.
+// Navigasi bawah AppShell (K-12); tampil setelah ada minimal dua item. Akun,
+// Kategori, dan Transaksi berulang (T8 Sprint 3) dibuka dari Profil.
 export const NAV_ITEMS: ReadonlyArray<NavItem> = [
   { to: '/', label: 'Beranda', icon: 'home' },
   { to: '/transactions', label: 'Riwayat', icon: 'history' },

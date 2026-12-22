@@ -4,6 +4,10 @@ import { useAuth } from '#/lib/auth/context'
 import { resolveTimeZone, useToday } from '#/lib/daily-limit/today'
 import { useCategories } from '#/lib/categories/queries'
 import { useTransactionsView } from '#/lib/transactions/queries'
+import {
+  countsAsFlexibleSpend,
+  flexibleCategoryIds,
+} from '#/lib/transactions/selectors'
 import type { TransactionRow } from '#/lib/transactions/view'
 import type { LocalDate } from '#/shared/budget-engine/budget-engine'
 import type { AllocationDto } from '#/types/api/budget'
@@ -43,9 +47,8 @@ export function defaultAllocations(
 /**
  * Terpakai per amplop (F06-4). Hanya kategori fleksibel (`kind` sekarang,
  * A-17; termasuk yang diarsipkan) yang punya jatah; urutan mengikuti
- * `allocations`. Terpakai = pengeluaran manual dan berulang (bukan
- * penyesuaian) dengan `occurredOn ∈ [period.start, period.today]`, termasuk
- * baris yang masih di antrean — sama dengan U di `flexibleSpending`.
+ * `allocations`. Terpakai = baris `countsAsFlexibleSpend` dengan
+ * `occurredOn ∈ [period.start, period.today]`.
  */
 export function envelopeUsage(input: {
   allocations: ReadonlyArray<{ categoryId: string; amount: number | null }>
@@ -54,11 +57,7 @@ export function envelopeUsage(input: {
   period: { start: LocalDate; today: LocalDate }
 }): EnvelopeUsage[] {
   const { allocations, categories, rows, period } = input
-  const flexible = new Set(
-    categories
-      .filter((category) => category.kind === 'flexible')
-      .map((category) => category.id),
-  )
+  const flexible = flexibleCategoryIds(categories)
   const used = new Map<string, number>()
 
   for (const { categoryId, amount } of allocations) {
@@ -66,26 +65,17 @@ export function envelopeUsage(input: {
   }
 
   for (const row of rows) {
-    const { categoryId } = row
-    const spent = categoryId === null ? undefined : used.get(categoryId)
-
-    // Baris yang dihitung sama dengan `flexibleSpending`: belum dihapus dan
-    // ada di server atau masih di antrean (`rejected` yang tidak pernah
-    // sampai ke server tidak dihitung).
     if (
-      categoryId === null ||
-      spent === undefined ||
-      row.deletedAt !== null ||
-      !(row.onServer || row.syncState === 'pending') ||
-      row.type !== 'expense' ||
-      row.source === 'adjustment' ||
+      !countsAsFlexibleSpend(row, flexible) ||
       row.occurredOn < period.start ||
       row.occurredOn > period.today
     ) {
       continue
     }
 
-    used.set(categoryId, spent + row.amount)
+    const spent = used.get(row.categoryId)
+
+    if (spent !== undefined) used.set(row.categoryId, spent + row.amount)
   }
 
   return allocations.flatMap(({ categoryId, amount }) => {
