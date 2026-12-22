@@ -3,7 +3,6 @@ import { ApiError } from '#/lib/errors/api-error'
 import {
   allocationCeiling,
   buildEnvelopeRows,
-  defaultAllocations,
   mapEnvelopeError,
   validateAllocation,
   validateMove,
@@ -58,23 +57,6 @@ describe('buildEnvelopeRows', () => {
     ])
     expect(rows.find((row) => row.name === 'Listrik')?.flexible).toBe(false)
     expect(rows.find((row) => row.name === 'Arisan')?.archived).toBe(true)
-  })
-})
-
-describe('defaultAllocations', () => {
-  it('hanya kategori fleksibel aktif dengan jatah default', () => {
-    expect(
-      defaultAllocations([
-        makeCategory({ id: 'a', monthlyLimit: 100_000 }),
-        makeCategory({ id: 'b', monthlyLimit: null }),
-        makeCategory({ id: 'c', kind: 'fixed', monthlyLimit: 300_000 }),
-        makeCategory({
-          id: 'd',
-          monthlyLimit: 400_000,
-          archivedAt: '2026-10-01T00:00:00.000Z',
-        }),
-      ]),
-    ).toEqual([{ categoryId: 'a', amount: 100_000 }])
   })
 })
 

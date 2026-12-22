@@ -76,6 +76,21 @@ describe('TransactionForm', () => {
     })
   })
 
+  it('kategori dengan jatah habis ditandai dan tetap bisa dicatat', async () => {
+    const { user, onSubmit } = setup({
+      exhaustedCategoryIds: new Set(['makan']),
+    })
+
+    await typeAmount(user, '15')
+    await user.click(screen.getByRole('button', { name: '000' }))
+    await user.click(screen.getByRole('radio', { name: 'Makan Jatah habis' }))
+    await user.click(screen.getByRole('button', { name: 'Simpan' }))
+
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ categoryId: 'makan', amount: 15_000 }),
+    )
+  })
+
   it('pintasan mengisi nominal sehingga cukup 3 ketukan dari awal', async () => {
     const { user, onSubmit } = setup()
 

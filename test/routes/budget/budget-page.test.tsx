@@ -440,6 +440,109 @@ describe('halaman anggaran', () => {
       expect(screen.queryByText(/Total jatah melebihi/)).toBeNull()
     })
 
+    it('terpakai dan sisa per amplop; tanpa amplop habis tidak ada peringatan', async () => {
+      await put(
+        'transactions',
+        makeTransaction({
+          id: 'tx-makan',
+          categoryId: 'makan',
+          amount: 400_000,
+          occurredOn: '2026-11-05',
+        }),
+      )
+      setupServer({
+        budget: makeBudget({
+          allocations: [{ categoryId: 'makan', amount: 1_000_000 }],
+          allocationTotal: 1_000_000,
+        }),
+      })
+      renderPage()
+
+      const makanRow = await row(/^Makan/)
+
+      await waitFor(() =>
+        expect(makanRow).toHaveTextContent(
+          /Terpakai Rp\s400\.000 · Sisa Rp\s600\.000/,
+        ),
+      )
+      expect(makanRow).not.toHaveTextContent('Jatah habis')
+      // Tanpa jatah: tidak ada pemakaian amplop.
+      expect(await row(/^Hiburan/)).not.toHaveTextContent('Terpakai')
+      expect(screen.queryByText(/sudah habis/)).toBeNull()
+    })
+
+    it('jatah habis (tepat dan lebih): badge dan peringatan, jatah tetap bisa diubah', async () => {
+      const user = userEvent.setup()
+
+      await put(
+        'transactions',
+        makeTransaction({
+          id: 'tx-makan',
+          categoryId: 'makan',
+          amount: 1_000_000,
+          occurredOn: '2026-11-05',
+        }),
+      )
+      await put(
+        'transactions',
+        makeTransaction({
+          id: 'tx-hiburan',
+          categoryId: 'hiburan',
+          source: 'recurring',
+          amount: 250_000,
+          occurredOn: '2026-11-10',
+        }),
+      )
+      // Penyesuaian saldo tidak memakai jatah.
+      await put(
+        'transactions',
+        makeTransaction({
+          id: 'tx-transport',
+          categoryId: 'transport',
+          source: 'adjustment',
+          amount: 900_000,
+          occurredOn: '2026-11-06',
+        }),
+      )
+      setupServer({
+        budget: makeBudget({
+          allocations: [
+            { categoryId: 'makan', amount: 1_000_000 },
+            { categoryId: 'hiburan', amount: 200_000 },
+            { categoryId: 'transport', amount: 300_000 },
+          ],
+          allocationTotal: 1_500_000,
+        }),
+      })
+      renderPage()
+
+      const warning = await screen.findByText(/sudah\s+habis/)
+
+      expect(warning).toHaveTextContent(
+        'Jatah Hiburan dan Makan sudah habis. Kamu tetap bisa mencatat pengeluaran.',
+      )
+
+      const makanRow = await row(/^Makan/)
+      const hiburanRow = await row(/^Hiburan/)
+      const transportRow = await row(/^Transport/)
+
+      expect(makanRow).toHaveTextContent(/Sisa Rp\s0/)
+      expect(within(makanRow).getByText('Jatah habis')).toBeVisible()
+      expect(hiburanRow).toHaveTextContent(/Lebih Rp\s50\.000/)
+      expect(within(hiburanRow).getByText('Jatah habis')).toBeVisible()
+      expect(transportRow).toHaveTextContent(/Terpakai Rp\s0 · Sisa/)
+      expect(transportRow).not.toHaveTextContent('Jatah habis')
+
+      // Tidak memblokir apa pun: jatah tetap bisa diatur dan dipindahkan.
+      expect(
+        screen.getByRole('button', { name: 'Pindahkan jatah' }),
+      ).toBeEnabled()
+      await user.click(makanRow)
+      expect(
+        await screen.findByRole('dialog', { name: 'Jatah Makan' }),
+      ).toBeVisible()
+    })
+
     it('mengatur jatah mengirim amount dan memperbarui daftar dari respons', async () => {
       const user = userEvent.setup()
 

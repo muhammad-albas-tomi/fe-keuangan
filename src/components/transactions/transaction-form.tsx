@@ -55,6 +55,8 @@ export interface TransactionFormProps {
   lastUsedAccountId?: string | null
   /** Kategori yang dipakai pada pencatatan terakhir; tampil paling depan. */
   lastUsedCategoryId?: string | null
+  /** Kategori yang jatah amplopnya habis; ditandai, tetap bisa dipilih (F06-4). */
+  exhaustedCategoryIds?: ReadonlySet<string>
   /** Bila ada, form mengubah transaksi ini dan mempertahankan `occurredAt`. */
   initial?: TransactionFormInitial
   submitLabel?: string
@@ -82,6 +84,7 @@ export function TransactionForm({
   today,
   lastUsedAccountId,
   lastUsedCategoryId,
+  exhaustedCategoryIds,
   initial,
   submitLabel = 'Simpan',
   error,
@@ -208,6 +211,7 @@ export function TransactionForm({
           categories={categories}
           disabled={pending}
           error={errors.categoryId}
+          exhaustedCategoryIds={exhaustedCategoryIds}
           lastUsedId={lastUsedCategoryId}
           value={categoryId}
           onChange={(next) => {

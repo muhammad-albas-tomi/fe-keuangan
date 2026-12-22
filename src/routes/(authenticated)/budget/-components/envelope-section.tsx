@@ -1,5 +1,6 @@
 import { Button, ListGroup, ListItem, StatusBadge } from '#/components/ui'
 import { cardClass, cx, noticeClass } from '#/components/ui/cx'
+import type { EnvelopeUsage } from '#/lib/budgets/envelope'
 import { formatRupiah } from '#/utils/rupiah'
 
 import type { EnvelopeRow } from './envelopes'
@@ -16,12 +17,16 @@ export interface EnvelopeSectionProps {
   projected: boolean
   /** Kategori belum terbaca: baris belum bisa ditampilkan. */
   categories: 'loading' | 'failed' | 'ready'
+  /** Terpakai per `categoryId`; amplop tanpa entri tidak menampilkan pemakaian. */
+  usage: ReadonlyMap<string, EnvelopeUsage>
   readOnly: boolean
   onSelect: (row: EnvelopeRow) => void
   onMove: () => void
 }
 
 const HEADING_ID = 'budget-envelopes'
+
+const nameList = new Intl.ListFormat('id-ID', { type: 'conjunction' })
 
 /** Bagian "Amplop": jatah per kategori fleksibel dibanding dana fleksibel (F06-3, F06-5). */
 export function EnvelopeSection({
@@ -31,10 +36,12 @@ export function EnvelopeSection({
   overAllocated,
   projected,
   categories,
+  usage,
   readOnly,
   onSelect,
   onMove,
 }: EnvelopeSectionProps) {
+  const exhausted = rows.filter((row) => usage.get(row.categoryId)?.exhausted)
   const editable = !readOnly && fund !== null
   const sources = rows.filter((row) => row.flexible && (row.amount ?? 0) > 0)
   const canMove =
@@ -89,23 +96,32 @@ export function EnvelopeSection({
           Belum ada kategori fleksibel. Tambahkan di layar Kategori.
         </p>
       ) : (
-        <ListGroup>
-          {rows.map((row) => (
-            <ListItem
-              key={row.categoryId}
-              subtitle={subtitleOf(row)}
-              title={row.name}
-              trailing={
-                row.amount === null ? (
-                  <span className="text-ink-muted">Belum diatur</span>
-                ) : (
-                  formatRupiah(row.amount)
-                )
-              }
-              onClick={editable ? () => onSelect(row) : undefined}
-            />
-          ))}
-        </ListGroup>
+        <>
+          {/* F06-4: peringatan saja; pencatatan tidak pernah diblokir. */}
+          {exhausted.length > 0 ? (
+            <p className={noticeClass} role="status">
+              Jatah {nameList.format(exhausted.map((row) => row.name))} sudah
+              habis. Kamu tetap bisa mencatat pengeluaran.
+            </p>
+          ) : null}
+          <ListGroup>
+            {rows.map((row) => (
+              <ListItem
+                key={row.categoryId}
+                subtitle={subtitleOf(row, usage.get(row.categoryId))}
+                title={row.name}
+                trailing={
+                  row.amount === null ? (
+                    <span className="text-ink-muted">Belum diatur</span>
+                  ) : (
+                    formatRupiah(row.amount)
+                  )
+                }
+                onClick={editable ? () => onSelect(row) : undefined}
+              />
+            ))}
+          </ListGroup>
+        </>
       )}
 
       {rows.length > 0 && !projected ? (
@@ -126,12 +142,47 @@ export function EnvelopeSection({
   )
 }
 
-function subtitleOf(row: EnvelopeRow) {
+function subtitleOf(row: EnvelopeRow, usage: EnvelopeUsage | undefined) {
   if (!row.flexible)
     return <StatusBadge tone="warn">Bukan fleksibel lagi</StatusBadge>
-  if (row.archived) return <StatusBadge>Diarsipkan</StatusBadge>
 
-  return undefined
+  const archived = row.archived ? <StatusBadge>Diarsipkan</StatusBadge> : null
+
+  if (!usage) return archived ?? undefined
+
+  const over = usage.remaining < 0
+
+  return (
+    <span className="mt-1 flex flex-col gap-2 whitespace-normal">
+      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="tabular-nums">
+          Terpakai {formatRupiah(usage.used)} ·{' '}
+          <span className={cx(over && 'font-medium text-danger')}>
+            {over
+              ? `Lebih ${formatRupiah(-usage.remaining)}`
+              : `Sisa ${formatRupiah(usage.remaining)}`}
+          </span>
+        </span>
+        {usage.exhausted ? (
+          <StatusBadge tone={over ? 'bad' : 'warn'}>Jatah habis</StatusBadge>
+        ) : null}
+        {archived}
+      </span>
+      {/* Visual saja: angka di atas sudah dibacakan bersama tombol baris. */}
+      <span
+        aria-hidden="true"
+        className="block h-2 overflow-hidden rounded-full bg-surface-muted"
+      >
+        <span
+          className={cx(
+            'block h-full rounded-full',
+            over ? 'bg-danger' : usage.exhausted ? 'bg-warn' : 'bg-brand',
+          )}
+          style={{ width: `${Math.min(usage.percent, 100)}%` }}
+        />
+      </span>
+    </span>
+  )
 }
 
 function FundSummary({ fund, total }: { fund: number; total: number }) {

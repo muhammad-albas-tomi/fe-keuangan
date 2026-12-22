@@ -53,19 +53,6 @@ export function buildEnvelopeRows(
   )
 }
 
-/** Jatah default kategori (D-11): isi periode baru yang dibuat server dari `monthlyLimit` (§3.5). */
-export function defaultAllocations(
-  categories: readonly CategoryDto[],
-): AllocationDto[] {
-  return categories.flatMap((category) =>
-    category.kind === 'flexible' &&
-    category.archivedAt === null &&
-    category.monthlyLimit !== null
-      ? [{ categoryId: category.id, amount: category.monthlyLimit }]
-      : [],
-  )
-}
-
 export function sumAllocations(allocations: readonly AllocationDto[]) {
   return allocations.reduce((total, { amount }) => total + amount, 0)
 }

@@ -105,6 +105,42 @@ describe('CategoryChips', () => {
     expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument()
   })
 
+  it('jatah habis: chip diberi penanda teks dan tetap bisa dipilih', async () => {
+    const user = userEvent.setup()
+    const onChange = jest.fn()
+
+    render(
+      <CategoryChips
+        categories={CATEGORIES}
+        exhaustedCategoryIds={new Set(['makan'])}
+        value={null}
+        onChange={onChange}
+      />,
+    )
+
+    const makan = screen.getByRole('radio', { name: 'Makan Jatah habis' })
+
+    expect(makan).toBeEnabled()
+    expect(screen.getByRole('radio', { name: 'Bensin' })).toBeInTheDocument()
+    expect(screen.getAllByText('Jatah habis')).toHaveLength(1)
+
+    await user.click(makan)
+
+    expect(onChange).toHaveBeenCalledWith('makan')
+  })
+
+  it('tanpa daftar jatah habis: tidak ada penanda', () => {
+    render(
+      <CategoryChips
+        categories={CATEGORIES}
+        value={null}
+        onChange={jest.fn()}
+      />,
+    )
+
+    expect(screen.queryByText('Jatah habis')).not.toBeInTheDocument()
+  })
+
   it('error ditampilkan pada grup', () => {
     render(
       <CategoryChips

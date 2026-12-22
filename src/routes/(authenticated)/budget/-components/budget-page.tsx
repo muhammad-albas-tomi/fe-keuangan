@@ -10,6 +10,7 @@ import {
 } from '#/components/ui'
 import { noticeClass, pageTitleClass } from '#/components/ui/cx'
 import { useAuth } from '#/lib/auth/context'
+import { defaultAllocations, envelopeUsage } from '#/lib/budgets/envelope'
 import { mapBudgetError } from '#/lib/budgets/errors'
 import { useBudget } from '#/lib/budgets/queries'
 import { useCategories } from '#/lib/categories/queries'
@@ -23,11 +24,7 @@ import { formatRupiah } from '#/utils/rupiah'
 import { AllocationSheet, MoveAllocationSheet } from './allocation-sheets'
 import { buildBudgetView, formatPeriod } from './budget-view'
 import { EnvelopeSection } from './envelope-section'
-import {
-  buildEnvelopeRows,
-  defaultAllocations,
-  sumAllocations,
-} from './envelopes'
+import { buildEnvelopeRows, sumAllocations } from './envelopes'
 import type { EnvelopeRow } from './envelopes'
 import { FixedItemsSheet, IncomeSheet } from './period-sheets'
 
@@ -135,6 +132,17 @@ export function BudgetPage() {
     view.fund !== null &&
     (period.projected ? total > Math.max(view.fund, 0) : budget.overAllocated)
   const envelopeRows = buildEnvelopeRows(categories ?? [], allocations)
+  // Terpakai per amplop (F06-4); kosong selama kategori/transaksi belum terbaca.
+  const usage = new Map(
+    categories && transactionsQuery.data
+      ? envelopeUsage({
+          allocations,
+          categories,
+          rows: transactionsQuery.data,
+          period: { start: period.start, today },
+        }).map((item) => [item.categoryId, item])
+      : [],
+  )
   const sheetAllocation =
     typeof editor === 'object' && editor !== null ? editor.allocation : null
 
@@ -196,6 +204,7 @@ export function BudgetPage() {
         readOnly={readOnly}
         rows={envelopeRows}
         total={total}
+        usage={usage}
         onMove={() => setEditor('move')}
         onSelect={(row) => setEditor({ allocation: row })}
       />

@@ -14,6 +14,11 @@ export interface CategoryChipsProps {
   error?: string
   disabled?: boolean
   label?: string
+  /**
+   * Kategori yang jatah amplopnya sudah habis (F06-4): chip-nya diberi
+   * penanda "Jatah habis" tetapi tetap bisa dipilih.
+   */
+  exhaustedCategoryIds?: ReadonlySet<string>
 }
 
 /**
@@ -28,6 +33,7 @@ export function CategoryChips({
   error,
   disabled = false,
   label = 'Kategori',
+  exhaustedCategoryIds,
 }: CategoryChipsProps) {
   const { primary, fixed } = orderCategories(categories, lastUsedId, value)
 
@@ -52,6 +58,14 @@ export function CategoryChips({
             onSelect={onChange}
           >
             {category.name}
+            {exhaustedCategoryIds?.has(category.id) ? (
+              <>
+                {' '}
+                <span className="rounded-full bg-warn-soft px-2 py-0.5 text-xs font-medium text-warn-ink">
+                  Jatah habis
+                </span>
+              </>
+            ) : null}
           </ChoiceChip>
         )
 
