@@ -91,6 +91,10 @@ const config = defineConfig(({ mode }) => {
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//],
           cleanupOutdatedCaches: true,
+          // K-S4-2a: penangan `push`/`notificationclick` (F10-2) dari berkas
+          // statis public/push-handler.js, tersaji di akar dist/ di samping
+          // sw.js. Strategi generateSW dan precache tidak berubah.
+          importScripts: ['push-handler.js'],
         },
       }),
       !!env.PRIVATE_GLITCHTIP_AUTH_TOKEN && !!env.GLITCHTIP_RELEASE

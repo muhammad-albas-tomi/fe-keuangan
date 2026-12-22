@@ -20,6 +20,7 @@ export default [
       'prettier.config.js',
       'jest.config.js',
       'src/shared/budget-engine/**',
+      'public/**',
     ],
   },
 ]
