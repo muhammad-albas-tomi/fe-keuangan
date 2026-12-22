@@ -1,5 +1,10 @@
 import { captureException } from '@sentry/react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
+import { useEffect } from 'react'
+
+// Kabar "siap offline" hanya informasi: hilang sendiri supaya tidak menutupi
+// tombol di dasar layar (mis. Lanjut/Lewati onboarding) saat pertama dibuka.
+const OFFLINE_READY_MS = 6_000
 
 // Mendaftarkan service worker (registerType 'prompt', A-8) dan menawarkan
 // muat ulang saat versi baru siap, agar pembaruan tidak memotong isian
@@ -10,6 +15,14 @@ export function PwaUpdatePrompt() {
     offlineReady: [offlineReady, setOfflineReady],
     updateServiceWorker,
   } = useRegisterSW({ onRegisterError: captureException })
+
+  useEffect(() => {
+    if (!offlineReady || needRefresh) return
+
+    const timer = setTimeout(() => setOfflineReady(false), OFFLINE_READY_MS)
+
+    return () => clearTimeout(timer)
+  }, [offlineReady, needRefresh, setOfflineReady])
 
   if (!needRefresh && !offlineReady) return null
 

@@ -8,7 +8,11 @@ const LINKS: ReadonlyArray<{
   title: string
   subtitle: string
 }> = [
-  { to: '/accounts', title: 'Akun', subtitle: 'Dompet, bank, dan saldo' },
+  {
+    to: '/accounts',
+    title: 'Akun keuangan',
+    subtitle: 'Dompet, bank, dan saldo',
+  },
   { to: '/categories', title: 'Kategori', subtitle: 'Kelompok pengeluaran' },
 ]
 

@@ -1,5 +1,5 @@
 import { captureException } from '@sentry/react'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 
 import { PwaUpdatePrompt } from '#/components/pwa/pwa-update-prompt'
 
@@ -61,5 +61,35 @@ describe('PwaUpdatePrompt', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Tutup' }))
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('menyembunyikan kabar siap offline sendiri, tetapi tidak tawaran versi baru', () => {
+    jest.useFakeTimers()
+
+    try {
+      pwaRegisterMock.offlineReady = true
+      const { unmount } = render(<PwaUpdatePrompt />)
+
+      act(() => {
+        jest.advanceTimersByTime(6_000)
+      })
+
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      unmount()
+
+      pwaRegisterMock.offlineReady = false
+      pwaRegisterMock.needRefresh = true
+      render(<PwaUpdatePrompt />)
+
+      act(() => {
+        jest.advanceTimersByTime(60_000)
+      })
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Versi baru tersedia.',
+      )
+    } finally {
+      jest.useRealTimers()
+    }
   })
 })
