@@ -353,6 +353,18 @@ describe('onboarding — dilewati sebagian dan dilanjutkan', () => {
     expect(screen.getByText('Rp 116.666')).toBeInTheDocument()
   })
 
+  it('ringkasan menjumlah saldo awal, bukan saldo turunan server yang bisa basi', async () => {
+    startServer({
+      budget: makeBudget(),
+      goals: [makeGoal()],
+      accounts: [makeAccount({ openingBalance: 250_000, balance: 999 })],
+    })
+    await renderOnboarding()
+
+    await screen.findByRole('heading', { name: 'Siap mulai' })
+    expect(screen.getByText(/total saldo awal/)).toHaveTextContent('Rp 250.000')
+  })
+
   it('tombol Tutup di langkah 1 menulis penanda dan kembali ke Beranda', async () => {
     const user = userEvent.setup()
 

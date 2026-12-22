@@ -111,7 +111,7 @@ export function OnboardingFlow({
         <SummaryStep
           accountCount={activeAccounts.length}
           accountTotal={activeAccounts.reduce(
-            (sum, account) => sum + account.balance,
+            (sum, account) => sum + account.openingBalance,
             0,
           )}
           pending={leaving}
