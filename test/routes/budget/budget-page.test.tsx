@@ -4,7 +4,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   act,
   cleanup,
-  configure,
   render,
   screen,
   waitFor,
@@ -47,9 +46,7 @@ jest.mock('#/shared/budget-engine/budget-engine', () => ({
 
 const Page = Route.options.component as ComponentType
 
-// Sheet, IndexedDB palsu, dan ketikan per karakter lambat saat mesin sibuk.
-configure({ asyncUtilTimeout: 10_000 })
-jest.setTimeout(60_000)
+let client: QueryClient
 
 const makan = makeCategory({ id: 'makan', name: 'Makan' })
 const hiburan = makeCategory({ id: 'hiburan', name: 'Hiburan' })
@@ -107,7 +104,7 @@ function attrError(
 }
 
 function renderPage() {
-  const client = new QueryClient({
+  client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
 
@@ -144,10 +141,14 @@ describe('halaman anggaran', () => {
   })
 
   afterEach(async () => {
-    jest.restoreAllMocks()
-    // Lepas komponen dulu: query yang masih jalan membuka ulang IndexedDB dan
-    // menahan `deleteDB`.
+    // Halaman memuat empat query dan tiap tes hanya menunggu sebagian. Tunggu
+    // semuanya selesai sebelum IndexedDB ditutup, kalau tidak query yatim
+    // membukanya lagi dan menahan `deleteDB`.
+    await waitFor(() => {
+      expect(client.isFetching() + client.isMutating()).toBe(0)
+    })
     cleanup()
+    jest.restoreAllMocks()
     await closeDb()
     await deleteDB(DB_NAME)
   })
