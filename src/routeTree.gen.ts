@@ -15,8 +15,12 @@ import { Route as authSignInRouteImport } from './routes/(auth)/sign-in'
 import { Route as authSignUpRouteImport } from './routes/(auth)/sign-up'
 import { Route as authenticatedIndexRouteImport } from './routes/(authenticated)/index'
 import { Route as authenticatedAccountsIndexRouteImport } from './routes/(authenticated)/accounts/index'
+import { Route as authenticatedBudgetIndexRouteImport } from './routes/(authenticated)/budget/index'
 import { Route as authenticatedCategoriesIndexRouteImport } from './routes/(authenticated)/categories/index'
+import { Route as authenticatedGoalsIndexRouteImport } from './routes/(authenticated)/goals/index'
+import { Route as authenticatedOnboardingIndexRouteImport } from './routes/(authenticated)/onboarding/index'
 import { Route as authenticatedProfileIndexRouteImport } from './routes/(authenticated)/profile/index'
+import { Route as authenticatedTransactionsIndexRouteImport } from './routes/(authenticated)/transactions/index'
 
 const authRouteRoute = authRouteRouteImport.update({
   id: '/(auth)',
@@ -47,10 +51,27 @@ const authenticatedAccountsIndexRoute =
     path: '/accounts/',
     getParentRoute: () => authenticatedRouteRoute,
   } as any)
+const authenticatedBudgetIndexRoute =
+  authenticatedBudgetIndexRouteImport.update({
+    id: '/budget/',
+    path: '/budget/',
+    getParentRoute: () => authenticatedRouteRoute,
+  } as any)
 const authenticatedCategoriesIndexRoute =
   authenticatedCategoriesIndexRouteImport.update({
     id: '/categories/',
     path: '/categories/',
+    getParentRoute: () => authenticatedRouteRoute,
+  } as any)
+const authenticatedGoalsIndexRoute = authenticatedGoalsIndexRouteImport.update({
+  id: '/goals/',
+  path: '/goals/',
+  getParentRoute: () => authenticatedRouteRoute,
+} as any)
+const authenticatedOnboardingIndexRoute =
+  authenticatedOnboardingIndexRouteImport.update({
+    id: '/onboarding/',
+    path: '/onboarding/',
     getParentRoute: () => authenticatedRouteRoute,
   } as any)
 const authenticatedProfileIndexRoute =
@@ -59,22 +80,36 @@ const authenticatedProfileIndexRoute =
     path: '/profile/',
     getParentRoute: () => authenticatedRouteRoute,
   } as any)
+const authenticatedTransactionsIndexRoute =
+  authenticatedTransactionsIndexRouteImport.update({
+    id: '/transactions/',
+    path: '/transactions/',
+    getParentRoute: () => authenticatedRouteRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/sign-in': typeof authSignInRoute
   '/sign-up': typeof authSignUpRoute
   '/': typeof authenticatedIndexRoute
   '/accounts/': typeof authenticatedAccountsIndexRoute
+  '/budget/': typeof authenticatedBudgetIndexRoute
   '/categories/': typeof authenticatedCategoriesIndexRoute
+  '/goals/': typeof authenticatedGoalsIndexRoute
+  '/onboarding/': typeof authenticatedOnboardingIndexRoute
   '/profile/': typeof authenticatedProfileIndexRoute
+  '/transactions/': typeof authenticatedTransactionsIndexRoute
 }
 export interface FileRoutesByTo {
   '/sign-in': typeof authSignInRoute
   '/sign-up': typeof authSignUpRoute
   '/': typeof authenticatedIndexRoute
   '/accounts': typeof authenticatedAccountsIndexRoute
+  '/budget': typeof authenticatedBudgetIndexRoute
   '/categories': typeof authenticatedCategoriesIndexRoute
+  '/goals': typeof authenticatedGoalsIndexRoute
+  '/onboarding': typeof authenticatedOnboardingIndexRoute
   '/profile': typeof authenticatedProfileIndexRoute
+  '/transactions': typeof authenticatedTransactionsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -84,15 +119,38 @@ export interface FileRoutesById {
   '/(auth)/sign-up': typeof authSignUpRoute
   '/(authenticated)/': typeof authenticatedIndexRoute
   '/(authenticated)/accounts/': typeof authenticatedAccountsIndexRoute
+  '/(authenticated)/budget/': typeof authenticatedBudgetIndexRoute
   '/(authenticated)/categories/': typeof authenticatedCategoriesIndexRoute
+  '/(authenticated)/goals/': typeof authenticatedGoalsIndexRoute
+  '/(authenticated)/onboarding/': typeof authenticatedOnboardingIndexRoute
   '/(authenticated)/profile/': typeof authenticatedProfileIndexRoute
+  '/(authenticated)/transactions/': typeof authenticatedTransactionsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/sign-in' | '/sign-up' | '/' | '/accounts/' | '/categories/' | '/profile/'
+    | '/sign-in'
+    | '/sign-up'
+    | '/'
+    | '/accounts/'
+    | '/budget/'
+    | '/categories/'
+    | '/goals/'
+    | '/onboarding/'
+    | '/profile/'
+    | '/transactions/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/sign-in' | '/sign-up' | '/' | '/accounts' | '/categories' | '/profile'
+  to:
+    | '/sign-in'
+    | '/sign-up'
+    | '/'
+    | '/accounts'
+    | '/budget'
+    | '/categories'
+    | '/goals'
+    | '/onboarding'
+    | '/profile'
+    | '/transactions'
   id:
     | '__root__'
     | '/(auth)'
@@ -101,8 +159,12 @@ export interface FileRouteTypes {
     | '/(auth)/sign-up'
     | '/(authenticated)/'
     | '/(authenticated)/accounts/'
+    | '/(authenticated)/budget/'
     | '/(authenticated)/categories/'
+    | '/(authenticated)/goals/'
+    | '/(authenticated)/onboarding/'
     | '/(authenticated)/profile/'
+    | '/(authenticated)/transactions/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -154,6 +216,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof authenticatedAccountsIndexRouteImport
       parentRoute: typeof authenticatedRouteRoute
     }
+    '/(authenticated)/budget/': {
+      id: '/(authenticated)/budget/'
+      path: '/budget'
+      fullPath: '/budget/'
+      preLoaderRoute: typeof authenticatedBudgetIndexRouteImport
+      parentRoute: typeof authenticatedRouteRoute
+    }
     '/(authenticated)/categories/': {
       id: '/(authenticated)/categories/'
       path: '/categories'
@@ -161,11 +230,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof authenticatedCategoriesIndexRouteImport
       parentRoute: typeof authenticatedRouteRoute
     }
+    '/(authenticated)/goals/': {
+      id: '/(authenticated)/goals/'
+      path: '/goals'
+      fullPath: '/goals/'
+      preLoaderRoute: typeof authenticatedGoalsIndexRouteImport
+      parentRoute: typeof authenticatedRouteRoute
+    }
+    '/(authenticated)/onboarding/': {
+      id: '/(authenticated)/onboarding/'
+      path: '/onboarding'
+      fullPath: '/onboarding/'
+      preLoaderRoute: typeof authenticatedOnboardingIndexRouteImport
+      parentRoute: typeof authenticatedRouteRoute
+    }
     '/(authenticated)/profile/': {
       id: '/(authenticated)/profile/'
       path: '/profile'
       fullPath: '/profile/'
       preLoaderRoute: typeof authenticatedProfileIndexRouteImport
+      parentRoute: typeof authenticatedRouteRoute
+    }
+    '/(authenticated)/transactions/': {
+      id: '/(authenticated)/transactions/'
+      path: '/transactions'
+      fullPath: '/transactions/'
+      preLoaderRoute: typeof authenticatedTransactionsIndexRouteImport
       parentRoute: typeof authenticatedRouteRoute
     }
   }
@@ -188,15 +278,23 @@ const authRouteRouteWithChildren = authRouteRoute._addFileChildren(
 interface authenticatedRouteRouteChildren {
   authenticatedIndexRoute: typeof authenticatedIndexRoute
   authenticatedAccountsIndexRoute: typeof authenticatedAccountsIndexRoute
+  authenticatedBudgetIndexRoute: typeof authenticatedBudgetIndexRoute
   authenticatedCategoriesIndexRoute: typeof authenticatedCategoriesIndexRoute
+  authenticatedGoalsIndexRoute: typeof authenticatedGoalsIndexRoute
+  authenticatedOnboardingIndexRoute: typeof authenticatedOnboardingIndexRoute
   authenticatedProfileIndexRoute: typeof authenticatedProfileIndexRoute
+  authenticatedTransactionsIndexRoute: typeof authenticatedTransactionsIndexRoute
 }
 
 const authenticatedRouteRouteChildren: authenticatedRouteRouteChildren = {
   authenticatedIndexRoute: authenticatedIndexRoute,
   authenticatedAccountsIndexRoute: authenticatedAccountsIndexRoute,
+  authenticatedBudgetIndexRoute: authenticatedBudgetIndexRoute,
   authenticatedCategoriesIndexRoute: authenticatedCategoriesIndexRoute,
+  authenticatedGoalsIndexRoute: authenticatedGoalsIndexRoute,
+  authenticatedOnboardingIndexRoute: authenticatedOnboardingIndexRoute,
   authenticatedProfileIndexRoute: authenticatedProfileIndexRoute,
+  authenticatedTransactionsIndexRoute: authenticatedTransactionsIndexRoute,
 }
 
 const authenticatedRouteRouteWithChildren =
