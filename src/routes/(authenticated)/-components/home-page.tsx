@@ -3,9 +3,13 @@ import { useEffect, useState } from 'react'
 
 import { Button } from '#/components/ui'
 import { cx, noticeClass, pageTitleClass } from '#/components/ui/cx'
+import { useOnlineStatus } from '#/hooks/use-online-status'
 import { useAuth } from '#/lib/auth/context'
+import type { DailyLimitView } from '#/lib/budgets/daily-limit'
+import { useServerDailyLimit } from '#/lib/daily-limit/server'
 import { useDailyLimit } from '#/lib/daily-limit/use-daily-limit'
 import { useHistoryReady } from '#/lib/daily-limit/use-history-ready'
+import type { DailyLimitDto } from '#/types/api/daily-limit'
 
 import { BalanceSummary } from './balance-summary'
 import {
@@ -15,21 +19,47 @@ import {
   NoIncomeCard,
 } from './daily-limit-card'
 import { RecordSheet } from './record-sheet'
+import { UpcomingBillsCard } from './upcoming-bills-card'
 import { useAutoOpenOnboarding } from './use-auto-open-onboarding'
+
+function toView(dto: DailyLimitDto): DailyLimitView {
+  return {
+    limit: dto.limit,
+    remainingToday: dto.remainingToday,
+    remainingPeriod: dto.remainingPeriod,
+    status: dto.status,
+    initialPlan: dto.initialPlan,
+    daysLeft: dto.daysLeft,
+    projected: false,
+  }
+}
 
 /**
  * Beranda (F02-3, F05-3, F05-4, F05-7): B_h hari ini sebagai angka terbesar
  * berwarna status, total saldo, dan tombol Catat yang membuka form di sheet.
  * Semua angka dibaca dari penyimpanan perangkat, jadi tetap tampil offline
  * dan berubah seketika setelah mencatat.
+ *
+ * Pengecualian (T7): selama riwayat belum ditarik penuh (perangkat baru) dan
+ * online, angka kartu batas harian diambil dari `GET /daily-limit`; begitu
+ * riwayat siap, kembali ke hitungan lokal yang sudah terhitung di latar.
  */
 export function HomePage() {
   const name = useAuth((store) => store.user?.name)
   const { aksi } = useSearch({ from: '/(authenticated)/' })
   const navigate = useNavigate()
   const [recordOpen, setRecordOpen] = useState(aksi === 'catat')
+  const online = useOnlineStatus()
   const dailyLimit = useDailyLimit()
   const historyReady = useHistoryReady()
+  const serverFallback = !historyReady && online
+  const server = useServerDailyLimit({ enabled: serverFallback })
+  // Hanya hasil untuk hari ini menurut sesi: dekat tengah malam zona server
+  // bisa berbeda (D-06), dan angka hari lain tidak boleh tampil sebagai hari ini.
+  const serverDto =
+    serverFallback && server.data?.dailyLimit.date === dailyLimit.today
+      ? server.data.dailyLimit
+      : undefined
 
   // `?aksi=catat` (shortcut PWA) membuka form lalu dihapus dari URL, supaya
   // memuat ulang atau kembali tidak membukanya lagi.
@@ -58,17 +88,28 @@ export function HomePage() {
       ) : dailyLimit.isError ? (
         <DailyLimitError onRetry={dailyLimit.refetch} />
       ) : view && budget ? (
-        <DailyLimitCard spentToday={spending.spentToday} view={view} />
+        serverDto ? (
+          <DailyLimitCard
+            fromServer
+            spentToday={serverDto.spentToday}
+            view={toView(serverDto)}
+          />
+        ) : (
+          <DailyLimitCard spentToday={spending.spentToday} view={view} />
+        )
       ) : (
         <NoIncomeCard />
       )}
 
       {historyReady ? null : (
         <p className={noticeClass} role="status">
-          Riwayat transaksi masih disinkronkan, saldo dan batas harian bisa
-          berubah.
+          {serverDto
+            ? 'Riwayat transaksi masih disinkronkan, saldo bisa berubah.'
+            : 'Riwayat transaksi masih disinkronkan, saldo dan batas harian bisa berubah.'}
         </p>
       )}
+
+      <UpcomingBillsCard />
 
       <BalanceSummary />
 

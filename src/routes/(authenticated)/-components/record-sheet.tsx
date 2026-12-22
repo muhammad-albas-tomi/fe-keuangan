@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import { TransactionForm } from '#/components/transactions'
 import { Button, EmptyState, Sheet } from '#/components/ui'
 import { useAccounts } from '#/lib/accounts/queries'
+import { useEnvelopeUsage } from '#/lib/budgets/envelope'
 import { useCategories } from '#/lib/categories/queries'
 import { useTransactionsView } from '#/lib/transactions/queries'
 import { recordTransaction } from '#/lib/transactions/repository'
@@ -43,6 +44,7 @@ function RecordSheetBody({
   const accountsQuery = useAccounts()
   const categoriesQuery = useCategories()
   const transactionsQuery = useTransactionsView()
+  const { exhaustedCategoryIds } = useEnvelopeUsage()
   const [error, setError] = useState<string | null>(null)
   const rows = transactionsQuery.data
   const lastUsed = useMemo(() => findLastUsed(rows ?? []), [rows])
@@ -112,6 +114,7 @@ function RecordSheetBody({
       accounts={accounts}
       categories={categoriesQuery.data.categories}
       error={error}
+      exhaustedCategoryIds={exhaustedCategoryIds}
       lastUsedAccountId={lastUsed.accountId}
       lastUsedCategoryId={lastUsed.categoryId}
       today={today}

@@ -28,13 +28,56 @@ function limitSizeClass(length: number) {
   return 'text-4xl'
 }
 
-/** Kartu utama Beranda: B_h hari ini sebagai angka terbesar berwarna status. */
+/**
+ * Perbandingan B_h hari ini dengan rencana awal floor(F / totalDays) (F07-2,
+ * D-05). Arahnya ditulis dengan kata, bukan hanya warna.
+ */
+function PlanComparison({
+  limit,
+  initialPlan,
+}: Pick<DailyLimitView, 'limit' | 'initialPlan'>) {
+  const difference = limit - initialPlan
+
+  return (
+    <p className="text-sm text-ink-muted" data-testid="plan-comparison">
+      Rencana awal{' '}
+      <span className="text-ink tabular-nums">{formatRupiah(initialPlan)}</span>
+      /hari.{' '}
+      {difference === 0 ? (
+        'Hari ini sesuai rencana.'
+      ) : (
+        <>
+          Hari ini{' '}
+          <span
+            className={cx(
+              'font-medium tabular-nums',
+              difference > 0 ? 'text-brand' : 'text-warn-ink',
+            )}
+          >
+            {formatRupiah(Math.abs(difference))}{' '}
+            {difference > 0 ? 'lebih tinggi' : 'lebih rendah'}
+          </span>{' '}
+          dari rencana.
+        </>
+      )}
+    </p>
+  )
+}
+
+/**
+ * Kartu utama Beranda: B_h hari ini sebagai angka terbesar berwarna status.
+ * `fromServer`: semua angka (termasuk `spentToday`) dari `GET /daily-limit`
+ * selama riwayat lokal belum lengkap; hanya transaksi yang sudah tersinkron
+ * yang dihitung (A-S3-3), jadi tidak dicampur dengan angka lokal.
+ */
 export function DailyLimitCard({
   view,
   spentToday,
+  fromServer = false,
 }: {
   view: DailyLimitView
   spentToday: number
+  fromServer?: boolean
 }) {
   const style = STATUS_STYLE[view.status]
   const limitText = formatThousands(view.limit)
@@ -108,6 +151,8 @@ export function DailyLimitCard({
         </div>
       </dl>
 
+      <PlanComparison initialPlan={view.initialPlan} limit={view.limit} />
+
       <p className="border-t border-line pt-4 text-sm text-ink-muted">
         {view.limit === 0
           ? 'Dana fleksibel periode ini sudah habis, tidak ada ruang belanja harian. '
@@ -121,6 +166,13 @@ export function DailyLimitCard({
           ? ' Periode baru belum dibuat di server, angka ini perkiraan.'
           : null}
       </p>
+
+      {fromServer ? (
+        <p className="text-xs text-ink-muted" role="status">
+          Menyinkronkan riwayat transaksi, angka dari server. Catatan yang belum
+          terkirim belum dihitung.
+        </p>
+      ) : null}
     </section>
   )
 }

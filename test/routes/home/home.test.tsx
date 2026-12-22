@@ -8,6 +8,7 @@ import { deleteDB } from 'idb'
 
 import { AuthProvider } from '#/lib/auth/context'
 import { authStore, defaultInitState } from '#/lib/auth/store'
+import { notifyDataChanged } from '#/lib/db/changes'
 import { closeDb } from '#/lib/db/database'
 import { listOpen } from '#/lib/db/outbox'
 import {
@@ -21,6 +22,7 @@ import { getRouter } from '#/router'
 import type { AccountDto } from '#/types/api/account'
 import type { BudgetDto } from '#/types/api/budget'
 import type { CategoryDto } from '#/types/api/category'
+import type { DailyLimitDto } from '#/types/api/daily-limit'
 import type { GoalDto } from '#/types/api/goal'
 import type { TransactionDto } from '#/types/api/transaction'
 
@@ -37,6 +39,7 @@ import {
 import { makeCategory } from '../../lib/categories/fixtures'
 import { makeTransaction } from '../../lib/db/fixtures'
 import { makeGoal } from '../../lib/goals/fixtures'
+import { makeUpcoming } from '../../lib/recurring/fixtures'
 
 jest.mock('#/lib/sync/use-transaction-sync', () => ({
   useTransactionSync: jest.fn(),
@@ -145,6 +148,57 @@ async function renderAt(path: string) {
 
 function hero() {
   return screen.getByRole('region', { name: 'Batas harian' })
+}
+
+type Routes = Parameters<typeof serve>[0]
+
+/** Server menjawab semua kueri Beranda; `routes` menimpa per rute. */
+function serveOnline(routes: Routes = {}) {
+  serve({
+    'GET /budgets/current': (config) => item(config, DECEMBER_BUDGET),
+    'GET /accounts': (config) =>
+      item(config, [
+        makeAccount({ openingBalance: 5_000_000, balance: 3_900_000 }),
+      ]),
+    'GET /categories': (config) => item(config, CATEGORIES),
+    'GET /goals': (config) => item(config, []),
+    'GET /recurring/upcoming': (config) => item(config, []),
+    'GET /daily-limit': (config) => item(config, makeDailyLimit()),
+    ...routes,
+  })
+}
+
+/** `GET /daily-limit` hari ini, sengaja berbeda dari hitungan lokal (200.000). */
+function makeDailyLimit(overrides: Partial<DailyLimitDto> = {}): DailyLimitDto {
+  return {
+    date: '2026-12-21',
+    source: 'live',
+    periodStart: '2026-12-01',
+    periodEnd: '2026-12-31',
+    totalDays: 31,
+    daysLeft: 11,
+    flexibleFund: 3_300_000,
+    spentBeforeToday: 1_650_000,
+    spentToday: 50_000,
+    limit: 150_000,
+    remainingToday: 100_000,
+    remainingPeriod: 1_600_000,
+    status: 'green',
+    initialPlan: 106_451,
+    carryOver: 100_000,
+    ...overrides,
+  }
+}
+
+function serverRequests(url: string) {
+  return requests.filter((request) => request.url === url)
+}
+
+/** Memberi waktu efek dan kueri yang (seharusnya tidak) berjalan. */
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  })
 }
 
 describe('Beranda', () => {
@@ -440,6 +494,314 @@ describe('Beranda', () => {
     await renderAt('/')
 
     expect(await screen.findByText(/masih disinkronkan/)).toBeVisible()
+  })
+
+  describe('perbandingan rencana awal (F07-2)', () => {
+    // Periode Des 31 hari, N = 11 pada 21 Des: B_h = floor((F − U_prev) / 11),
+    // rencana awal = floor(F / 31).
+    it.each([
+      {
+        label: 'lebih tinggi',
+        flexibleFund: 3_300_000,
+        spentBefore: 1_100_000,
+        plan: /Rencana awal Rp\s106\.451\/hari\./,
+        verdict: /Hari ini Rp\s93\.549 lebih tinggi dari rencana\./,
+      },
+      {
+        label: 'lebih rendah',
+        flexibleFund: 3_300_000,
+        spentBefore: 2_300_000,
+        plan: /Rencana awal Rp\s106\.451\/hari\./,
+        verdict: /Hari ini Rp\s15\.542 lebih rendah dari rencana\./,
+      },
+      {
+        label: 'sesuai',
+        flexibleFund: 3_100_000,
+        spentBefore: 2_000_000,
+        plan: /Rencana awal Rp\s100\.000\/hari\./,
+        verdict: /Hari ini sesuai rencana\./,
+      },
+    ])(
+      'B_h $label dari rencana: arah ditulis dengan kata',
+      async ({ flexibleFund, spentBefore, plan, verdict }) => {
+        await seed({
+          budget: { ...DECEMBER_BUDGET, flexibleFund },
+          transactions: [{ ...PAST_EXPENSE, amount: spentBefore }],
+        })
+        goOffline()
+
+        await renderAt('/')
+
+        const comparison = await screen.findByTestId('plan-comparison')
+
+        expect(comparison).toHaveTextContent(plan)
+        expect(comparison).toHaveTextContent(verdict)
+      },
+    )
+  })
+
+  describe('fallback server saat riwayat belum siap (T7)', () => {
+    it('online: semua angka kartu dari server, lalu kembali ke lokal tanpa memasang ulang kartu', async () => {
+      await seed({ historyPulled: false })
+      serveOnline()
+
+      await renderAt('/')
+
+      expect(await screen.findByText(/angka dari server/)).toBeVisible()
+
+      const value = screen.getByTestId('daily-limit-value')
+
+      expect(value).toHaveTextContent('150.000')
+      // s, sisa, dan rencana awal dari respons yang sama (A-S3-3).
+      expect(screen.getByTestId('spent-today-value')).toHaveTextContent(
+        /Rp\s50\.000/,
+      )
+      expect(screen.getByTestId('remaining-today-value')).toHaveTextContent(
+        /Rp\s100\.000/,
+      )
+      expect(screen.getByTestId('remaining-period-value')).toHaveTextContent(
+        /Rp\s1\.600\.000/,
+      )
+      expect(screen.getByTestId('plan-comparison')).toHaveTextContent(
+        /Rp\s43\.549 lebih tinggi/,
+      )
+      expect(serverRequests('/daily-limit')).toHaveLength(1)
+
+      // Tarikan pertama selesai.
+      await act(async () => {
+        await kvSet(SYNC_INITIAL_PULLED_KEY, true)
+        notifyDataChanged('kv')
+      })
+
+      await waitFor(() => {
+        expect(value).toHaveTextContent('200.000')
+      })
+      // Elemen yang sama: tanpa kerangka/pemasangan ulang di antaranya.
+      expect(screen.getByTestId('daily-limit-value')).toBe(value)
+      expect(screen.getByTestId('spent-today-value')).toHaveTextContent(
+        /Rp\s0$/,
+      )
+      expect(screen.queryByText(/angka dari server/)).not.toBeInTheDocument()
+      expect(screen.queryByText(/masih disinkronkan/)).not.toBeInTheDocument()
+    })
+
+    it('riwayat sudah siap: server tidak ditanya', async () => {
+      await seed()
+      serveOnline()
+
+      await renderAt('/')
+      await screen.findByTestId('daily-limit-value')
+      await settle()
+
+      expect(screen.getByTestId('daily-limit-value')).toHaveTextContent(
+        '200.000',
+      )
+      expect(serverRequests('/daily-limit')).toHaveLength(0)
+    })
+
+    it('offline: tetap hitungan lokal tanpa request ke server', async () => {
+      await seed({ historyPulled: false })
+      goOffline()
+
+      await renderAt('/')
+      await screen.findByText(/masih disinkronkan/)
+      await settle()
+
+      expect(screen.getByTestId('daily-limit-value')).toHaveTextContent(
+        '200.000',
+      )
+      expect(screen.queryByText(/angka dari server/)).not.toBeInTheDocument()
+      expect(serverRequests('/daily-limit')).toHaveLength(0)
+    })
+
+    it('server gagal: hitungan lokal tanpa galat', async () => {
+      await seed({ historyPulled: false })
+      serveOnline({
+        'GET /daily-limit': (config) => httpError(config, 500),
+      })
+
+      await renderAt('/')
+      await screen.findByText(/masih disinkronkan/)
+      await waitFor(() => {
+        expect(serverRequests('/daily-limit')).toHaveLength(1)
+      })
+      await settle()
+
+      expect(screen.getByTestId('daily-limit-value')).toHaveTextContent(
+        '200.000',
+      )
+      expect(screen.queryByText(/belum bisa dimuat/)).not.toBeInTheDocument()
+    })
+
+    it('tanggal respons bukan hari ini menurut sesi: diabaikan', async () => {
+      await seed({ historyPulled: false })
+      serveOnline({
+        'GET /daily-limit': (config) =>
+          item(config, makeDailyLimit({ date: '2026-12-20' })),
+      })
+
+      await renderAt('/')
+      await waitFor(() => {
+        expect(serverRequests('/daily-limit')).toHaveLength(1)
+      })
+      await settle()
+
+      expect(screen.getByTestId('daily-limit-value')).toHaveTextContent(
+        '200.000',
+      )
+      expect(screen.queryByText(/angka dari server/)).not.toBeInTheDocument()
+    })
+  })
+
+  describe('pengingat tagihan (F08-3)', () => {
+    function reminders() {
+      return screen.queryByRole('region', { name: 'Pengingat tagihan' })
+    }
+
+    it('hanya butir remind, urut jatuh tempo, paling banyak 3, dengan tautan Kelola', async () => {
+      await seed()
+      serveOnline({
+        'GET /recurring/upcoming': (config) =>
+          item(config, [
+            makeUpcoming({
+              ruleId: 'r-air',
+              name: 'Air',
+              amount: 120_000,
+              dueOn: '2026-12-23',
+              daysUntil: 2,
+            }),
+            makeUpcoming({
+              ruleId: 'r-gaji',
+              name: 'Gaji',
+              type: 'income',
+              categoryId: null,
+              isFixedBill: false,
+              remind: false,
+              dueOn: '2026-12-21',
+              daysUntil: 0,
+            }),
+            makeUpcoming({
+              ruleId: 'r-internet',
+              name: 'Internet',
+              amount: 300_000,
+              dueOn: '2026-12-22',
+              daysUntil: 1,
+            }),
+            makeUpcoming({
+              ruleId: 'r-listrik',
+              name: 'Listrik',
+              amount: 350_000,
+              dueOn: '2026-12-21',
+              daysUntil: 0,
+            }),
+            makeUpcoming({
+              ruleId: 'r-sewa',
+              name: 'Sewa',
+              amount: 2_000_000,
+              dueOn: '2026-12-23',
+              daysUntil: 2,
+            }),
+            makeUpcoming({
+              ruleId: 'r-kopi',
+              name: 'Kopi',
+              isFixedBill: false,
+              remind: false,
+              dueOn: '2026-12-22',
+              daysUntil: 1,
+            }),
+          ]),
+      })
+
+      await renderAt('/')
+
+      const card = await screen.findByRole('region', {
+        name: 'Pengingat tagihan',
+      })
+      const items = within(card).getAllByRole('listitem')
+
+      expect(items).toHaveLength(3)
+      expect(items[0]).toHaveTextContent(/^Listrik · Rp\s350\.000 · hari ini$/)
+      expect(items[1]).toHaveTextContent(/^Internet · Rp\s300\.000 · besok$/)
+      expect(items[2]).toHaveTextContent(/^Air · Rp\s120\.000 · 2 hari lagi$/)
+      expect(
+        within(card).getByRole('link', { name: 'Kelola' }),
+      ).toHaveAttribute('href', '/recurring')
+      expect(serverRequests('/recurring/upcoming')[0].params).toEqual({
+        days: 7,
+      })
+    })
+
+    it('tanpa butir remind: kartu tidak tampil', async () => {
+      await seed()
+      serveOnline({
+        'GET /recurring/upcoming': (config) =>
+          item(config, [
+            makeUpcoming({ isFixedBill: false, remind: false, daysUntil: 1 }),
+            makeUpcoming({ ruleId: 'r-2', remind: false, daysUntil: 5 }),
+          ]),
+      })
+
+      await renderAt('/')
+      await waitFor(() => {
+        expect(serverRequests('/recurring/upcoming')).toHaveLength(1)
+      })
+      await settle()
+
+      expect(reminders()).not.toBeInTheDocument()
+    })
+
+    it('galat: kartu tidak tampil dan tidak ada pesan galat', async () => {
+      await seed()
+      serveOnline({
+        'GET /recurring/upcoming': (config) => httpError(config, 500),
+      })
+
+      await renderAt('/')
+      await waitFor(() => {
+        expect(serverRequests('/recurring/upcoming')).toHaveLength(1)
+      })
+      await settle()
+
+      expect(reminders()).not.toBeInTheDocument()
+      expect(screen.queryByText(/belum bisa dimuat/)).not.toBeInTheDocument()
+    })
+
+    it('offline: kartu tidak tampil', async () => {
+      await seed()
+      goOffline()
+
+      await renderAt('/')
+      await screen.findByTestId('daily-limit-value')
+      await settle()
+
+      expect(reminders()).not.toBeInTheDocument()
+    })
+  })
+
+  it('jatah amplop habis: chip kategori di form catat bertanda "Jatah habis", tetap bisa dipilih', async () => {
+    const user = userEvent.setup()
+
+    // Makan: jatah 1.000.000, terpakai 1.100.000 periode ini.
+    await seed({
+      budget: {
+        ...DECEMBER_BUDGET,
+        allocations: [{ categoryId: 'makan', amount: 1_000_000 }],
+      },
+    })
+    goOffline()
+    await renderAt('/')
+    await screen.findByTestId('daily-limit-value')
+
+    await user.click(screen.getByRole('button', { name: 'Catat transaksi' }))
+
+    const dialog = await screen.findByRole('dialog')
+    const makan = await within(dialog).findByRole('radio', {
+      name: 'Makan Jatah habis',
+    })
+
+    expect(within(dialog).getByRole('radio', { name: 'Sewa' })).toBeVisible()
+    await user.click(makan)
+    expect(makan).toBeChecked()
   })
 
   describe('onboarding otomatis (D-33)', () => {
