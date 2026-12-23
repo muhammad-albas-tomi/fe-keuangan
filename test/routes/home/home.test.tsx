@@ -180,7 +180,7 @@ function makeAdvice(overrides: Partial<AdviceDto> = {}): AdviceDto {
     id: 'adv-1',
     ruleCode: 'R05',
     message:
-      'Amplop Makan sudah habis. Pindahkan jatah atau tahan pengeluaran kategori ini.',
+      'Amplop Makan sudah habis: terpakai Rp 1.100.000 dari jatah Rp 1.000.000. Pindahkan jatah atau tahan pengeluaran kategori ini.',
     amount: 1_100_000,
     shownOn: '2026-12-21',
     feedback: null,
