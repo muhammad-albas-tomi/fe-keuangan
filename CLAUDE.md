@@ -34,6 +34,7 @@ PWA mobile-first untuk aplikasi batas belanja harian. Dibangun dari `frontend-bo
 - **Auth (D-18):** access token hanya di memori. Refresh token di cookie HttpOnly yang di-set API (`withCredentials`). Cookie auth bawaan boilerplate yang bisa dibaca JS harus dihapus, bukan dipakai.
 - **Engine (D-07):** `src/shared/budget-engine/` adalah salinan dari BE. **Jangan diedit di sini.** Perbarui lewat `scripts/sync-engine.sh` di repo BE. Folder ini dikecualikan dari Prettier.
 - **Offline:** data pengguna di IndexedDB. Transaksi lokal membawa `client_id` (UUID v4 dari `crypto.randomUUID()`) dan status sinkron.
+- **Hanya online:** mutasi/unduhan yang butuh server dibungkus `onlineOnly` (`#/lib/query/online-only`), jangan membuat salinan baru.
 - **Nominal:** integer rupiah (`number`, safe integer). Format tampilan `Intl.NumberFormat('id-ID')`. Jangan memakai float untuk perhitungan.
 
 ## Alur kerja (orkestrasi tim)
