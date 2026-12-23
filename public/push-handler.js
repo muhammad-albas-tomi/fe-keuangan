@@ -81,8 +81,18 @@
     event.waitUntil(self.registration.showNotification(payload.title, options))
   })
 
-  // Fokuskan jendela aplikasi yang sudah terbuka lalu arahkan ke `path`;
-  // tanpa jendela (atau gagal fokus/navigasi) → buka jendela baru.
+  // Fokus boleh gagal (mis. izin kedaluwarsa setelah navigasi lama): jendela
+  // sudah berada di tujuan.
+  const focusWindow = async (client) => {
+    try {
+      return (await client.focus()) ?? client
+    } catch {
+      return client
+    }
+  }
+
+  // Arahkan jendela aplikasi yang sudah terbuka ke `path` lalu fokuskan;
+  // tanpa jendela, atau jendela yang tidak bisa diarahkan → buka jendela baru.
   const openApp = async (path) => {
     const href = new URL(path, self.location.origin).href
     const windows = await self.clients.matchAll({
@@ -93,15 +103,21 @@
 
     if (!client) return self.clients.openWindow(href)
 
-    try {
-      const target = (await client.focus()) ?? client
-      if (target.url === href) return target
+    if (client.url === href) return focusWindow(client)
 
-      // navigate() menolak klien yang belum dikendalikan SW ini.
-      return await target.navigate(href)
+    // Satu ketukan notifikasi hanya memberi SATU izin interaksi jendela, dan
+    // focus() maupun openWindow() memakainya. Jadi navigate() (tanpa izin)
+    // lebih dulu; openWindow() hanya bila navigate() ditolak, yaitu jendela
+    // yang belum dikendalikan SW ini (kunjungan pertama, tanpa clientsClaim).
+    let target
+    try {
+      target = await client.navigate(href)
     } catch {
       return self.clients.openWindow(href)
     }
+
+    // null: dokumen hasil navigasi tidak terlihat oleh SW; coba jendela asal.
+    return focusWindow(target ?? client)
   }
 
   self.addEventListener('notificationclick', (event) => {

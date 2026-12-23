@@ -25,13 +25,43 @@ type FakeWindow = {
   navigate: jest.Mock<Promise<FakeWindow | null>, [string]>
 }
 
-function fakeWindow(url: string, focused = false): FakeWindow {
+// Meniru Chromium (Blink `ServiceWorkerWindowClient::focus`,
+// `ServiceWorkerClients::openWindow`, `ExecutionContext::*WindowInteraction`):
+// satu `notificationclick` memberi SATU izin interaksi jendela; `focus()` dan
+// `openWindow()` sama-sama menolak (InvalidAccessError) tanpa izin dan
+// memakainya. `navigate()` tidak butuh izin, tetapi ditolak (TypeError) untuk
+// jendela yang bukan dikendalikan service worker ini
+// (`ServiceWorkerVersion::NavigateClient`).
+const interaction = { tokens: 0 }
+
+function consumeInteraction(message: string) {
+  if (interaction.tokens === 0) {
+    return Promise.reject(new DOMException(message, 'InvalidAccessError'))
+  }
+
+  interaction.tokens -= 1
+
+  return Promise.resolve()
+}
+
+function fakeWindow(
+  url: string,
+  { focused = false, controlled = true } = {},
+): FakeWindow {
   const client: FakeWindow = {
     url,
     focused,
-    focus: jest.fn(() => Promise.resolve(client)),
+    focus: jest.fn(() =>
+      consumeInteraction('Not allowed to focus a window.').then(() => client),
+    ),
     navigate: jest.fn((href: string) =>
-      Promise.resolve({ ...client, url: href }),
+      controlled
+        ? Promise.resolve({ ...client, url: href })
+        : Promise.reject(
+            new TypeError(
+              "This service worker is not the client's active service worker.",
+            ),
+          ),
     ),
   }
 
@@ -44,7 +74,11 @@ function loadHandler(windows: FakeWindow[] = []) {
     Promise<void>,
     [string, NotificationOptions]
   >(() => Promise.resolve())
-  const openWindow = jest.fn((_href: string) => Promise.resolve(null))
+  const openWindow = jest.fn((href: string) =>
+    consumeInteraction('Not allowed to open a window.').then(() =>
+      fakeWindow(href),
+    ),
+  )
   const matchAll = jest.fn((_options: unknown) => Promise.resolve(windows))
   const self = {
     location: { origin: ORIGIN },
@@ -55,6 +89,7 @@ function loadHandler(windows: FakeWindow[] = []) {
     },
   }
 
+  interaction.tokens = 0
   runInNewContext(SOURCE, { self, URL })
 
   function dispatch(type: string, event: object): Promise<unknown> {
@@ -62,6 +97,7 @@ function loadHandler(windows: FakeWindow[] = []) {
     if (!listener) throw new Error(`tidak ada penangan ${type}`)
 
     let pending: Promise<unknown> | undefined
+    if (type === 'notificationclick') interaction.tokens = 1
     listener({
       ...event,
       waitUntil: (promise: Promise<unknown>) => {
@@ -163,7 +199,7 @@ describe('push-handler: push', () => {
 })
 
 describe('push-handler: notificationclick', () => {
-  it('jendela terbuka → tutup notifikasi, fokus, navigasi ke URL', async () => {
+  it('jendela terkendali: navigasi ke URL dulu, lalu fokus, tanpa jendela baru', async () => {
     const existing = fakeWindow(`${ORIGIN}/`)
     const handler = loadHandler([existing])
 
@@ -175,14 +211,30 @@ describe('push-handler: notificationclick', () => {
       type: 'window',
       includeUncontrolled: true,
     })
-    expect(existing.focus).toHaveBeenCalledTimes(1)
     expect(existing.navigate).toHaveBeenCalledWith(`${ORIGIN}/reports`)
+    expect(existing.focus).toHaveBeenCalledTimes(1)
+    expect(existing.navigate.mock.invocationCallOrder[0]).toBeLessThan(
+      existing.focus.mock.invocationCallOrder[0],
+    )
     expect(handler.openWindow).not.toHaveBeenCalled()
   })
 
-  it('mendahulukan jendela yang sedang fokus; URL sama → tanpa navigasi ulang', async () => {
+  it('jendela belum terkendali (kunjungan pertama): navigasi ditolak → jendela baru di URL', async () => {
+    const existing = fakeWindow(`${ORIGIN}/`, { controlled: false })
+    const handler = loadHandler([existing])
+
+    const opened = await handler.click({ url: '/recurring' }).done
+
+    expect(existing.navigate).toHaveBeenCalledWith(`${ORIGIN}/recurring`)
+    // Izin interaksi belum terpakai fokus, jadi openWindow diizinkan.
+    expect(existing.focus).not.toHaveBeenCalled()
+    expect(handler.openWindow).toHaveBeenCalledWith(`${ORIGIN}/recurring`)
+    expect(opened).toMatchObject({ url: `${ORIGIN}/recurring` })
+  })
+
+  it('mendahulukan jendela yang sedang fokus; sudah di tujuan → hanya fokus', async () => {
     const other = fakeWindow(`${ORIGIN}/budget`)
-    const focused = fakeWindow(`${ORIGIN}/reports`, true)
+    const focused = fakeWindow(`${ORIGIN}/reports`, { focused: true })
     const handler = loadHandler([other, focused])
 
     await handler.click({ url: '/reports' }).done
@@ -190,6 +242,7 @@ describe('push-handler: notificationclick', () => {
     expect(focused.focus).toHaveBeenCalledTimes(1)
     expect(focused.navigate).not.toHaveBeenCalled()
     expect(other.focus).not.toHaveBeenCalled()
+    expect(other.navigate).not.toHaveBeenCalled()
     expect(handler.openWindow).not.toHaveBeenCalled()
   })
 
@@ -197,20 +250,35 @@ describe('push-handler: notificationclick', () => {
     const handler = loadHandler([])
 
     const { close, done } = handler.click({ url: '/reports' })
-    await done
+    const opened = await done
 
     expect(close).toHaveBeenCalledTimes(1)
     expect(handler.openWindow).toHaveBeenCalledWith(`${ORIGIN}/reports`)
+    expect(opened).toMatchObject({ url: `${ORIGIN}/reports` })
   })
 
-  it('navigasi ditolak (jendela belum dikendalikan SW) → openWindow', async () => {
+  it('navigate() mengembalikan null: tidak membuka jendela kedua, tetap selesai', async () => {
     const existing = fakeWindow(`${ORIGIN}/`)
-    existing.navigate.mockRejectedValueOnce(new TypeError('not controlled'))
+    existing.navigate.mockResolvedValueOnce(null)
     const handler = loadHandler([existing])
 
-    await handler.click({ url: '/goals' }).done
+    await expect(handler.click({ url: '/goals' }).done).resolves.not.toThrow()
 
-    expect(handler.openWindow).toHaveBeenCalledWith(`${ORIGIN}/goals`)
+    expect(existing.navigate).toHaveBeenCalledWith(`${ORIGIN}/goals`)
+    expect(handler.openWindow).not.toHaveBeenCalled()
+  })
+
+  it('fokus ditolak setelah navigasi (izin kedaluwarsa): tetap selesai tanpa jendela baru', async () => {
+    const existing = fakeWindow(`${ORIGIN}/`)
+    existing.focus.mockRejectedValueOnce(
+      new DOMException('Not allowed to focus a window.', 'InvalidAccessError'),
+    )
+    const handler = loadHandler([existing])
+
+    await expect(handler.click({ url: '/goals' }).done).resolves.toMatchObject({
+      url: `${ORIGIN}/goals`,
+    })
+    expect(handler.openWindow).not.toHaveBeenCalled()
   })
 
   it.each([
