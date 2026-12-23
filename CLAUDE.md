@@ -19,6 +19,7 @@ PWA mobile-first untuk aplikasi batas belanja harian. Dibangun dari `frontend-bo
 | `pnpm lint` / `pnpm format` / `pnpm check`          | ESLint / Prettier tulis / Prettier cek                               |
 | `pnpm test` / `pnpm test -- test/path/file.test.ts` | Jest (`test/**`, mirror struktur `src/`)                             |
 | `pnpm test:coverage`                                | Dipakai CI. Ambang global **90%**                                    |
+| `pnpm test:e2e`                                     | Playwright (`e2e/**`), lihat `docs/TECHNICAL_DOCUMENTATION.md` §9    |
 | `pnpm generate-routes`                              | Regenerasi `src/routeTree.gen.ts`                                    |
 
 ## Konvensi boilerplate

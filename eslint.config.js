@@ -21,6 +21,9 @@ export default [
       'jest.config.js',
       'src/shared/budget-engine/**',
       'public/**',
+      'test-results/**',
+      'playwright-report/**',
+      'blob-report/**',
     ],
   },
 ]

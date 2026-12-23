@@ -8,6 +8,8 @@ React 19, Vite 8, TanStack Router (file-based) + Query, Zustand, Tailwind 4, Jes
 
 PWA dan offline: `vite-plugin-pwa` + `workbox-window` (service worker), `idb` (IndexedDB), dan `fake-indexeddb` (dev, tes). Daftar dependensi Sprint 1 dibekukan setelah wave G1. Dependensi baru dieskalasi ke tech lead.
 
+Tes end-to-end: `@playwright/test` (dev, hanya Chromium), lihat §9.
+
 ## 2. Konfigurasi
 
 Lihat `.env.example`. Dev: `API_URL=http://localhost:3001/api/v1`. FE dan API wajib same-site agar cookie refresh HttpOnly terkirim (DECISIONS D-18), origin FE wajib ada di `CORS_ORIGINS` API, dan `connect-src` di `CSP_HEADER` wajib memuat origin API. Tidak ada env nama cookie auth: FE tidak membaca atau menulis cookie apa pun.
@@ -31,7 +33,7 @@ Sesi mengikuti D-18 (token di memori + cookie refresh HttpOnly). Masuk memakai e
 - `registerAction({ email, username, password, name })` → `POST /auth/register`. `loginAction({ identifier, password })` → `POST /auth/login`. Keduanya memasang sesi lewat `establishSession` dan mengembalikan `ActionResult<UserDto>`:
   - `{ ok: true, data: user }`
   - `{ ok: false, message, error: ApiError }`. `message` = pesan terlokalisasi semua error, digabung spasi (mis. `emailTaken` dan `usernameTaken` sekaligus menghasilkan dua pesan). Error per field diambil dari `error` (`getErrorsByField`, `hasErrorCode`). Tanpa respons → `NETWORK_ERROR_MESSAGE`. Error non-axios (bug) dilempar, tidak ditelan.
-  - Throttle 429 `tooManyRequests` hanya berlaku untuk register/login.
+  - Throttle 429 `tooManyRequests` (API: `THROTTLE_AUTH_LIMIT` per menit per IP, ditambah per akun untuk rute ber-Bearer) dijawab register/login, hapus akun (`DELETE /me`), `POST /me/notifications/test`, dan `GET /exports/transactions.csv` (ekspor juga 429 bila sudah ada ekspor berjalan).
 - `establishSession(session)` mengikat data lokal ke pemilik sesi (`ensureOwner`, cache `session.user`, §3.8), memasang `AuthSessionDto` ke store, dan menyiarkannya ke tab lain (§3.4). Dipakai `registerAction`, `loginAction`, dan refresh.
 - `refreshSession()` → `POST /auth/refresh` tanpa body. Mengembalikan `'authenticated' | 'anonymous' | 'offline'`:
   - 200 → sesi dipasang.
@@ -806,3 +808,47 @@ Dilakukan sebelum merge Sprint 1 (S1-FE-13). Jangan memakai server dev yang seda
 - **Instance API kedua dengan DB sendiri:** di repo BE, `DATABASE_NAME=<db> pnpm migration:run`, lalu `PORT=3201 CORS_ORIGINS=http://localhost:3113 DATABASE_NAME=<db> node dist/main` (jalankan `pnpm build` bila `dist` tertinggal). FE: `API_URL=http://localhost:3201/api/v1 pnpm exec vite dev --port 3113`. Origin FE harus sama persis dengan `CORS_ORIGINS` (cookie refresh memakai credentials). Hati-hati mematikan proses: jangan `pkill -f dist/main`, itu juga mengenai `nest start --watch` milik orang lain; matikan lewat PID.
 - **Alur yang dijalankan:** daftar (dengan username) → tambah akun → kategori bawaan 11 (6 fleksibel, 5 tetap) → keluar → masuk dengan **username** (akun dan kategori kembali dari server) → hapus akun (sandi salah ditolak, sandi benar → `/sign-in?deleted=1`) → IndexedDB `batas-harian` kosong di semua store (`accounts`, `categories`, `kv`, `outbox`) dan tidak ada cookie yang terbaca JS.
 - **Pemeriksaan PWA** (`pnpm build && pnpm preview`): manifest tersaji di `/manifest.webmanifest`, `sw.js` terdaftar dan mengontrol halaman, app shell di-precache, tidak ada `runtimeCaching` untuk `/api` (§4.1).
+
+## 9. Tes end-to-end (Playwright)
+
+Menguji FE hasil build (service worker hanya ada di sana) terhadap API nyata dengan DB sendiri. Server dev :3000/:3001 dan DB `keuangan` tidak disentuh.
+
+### 9.1 Menjalankan
+
+- Sekali per mesin: `pnpm exec playwright install chromium`.
+- Prasyarat: Node ≥ 22.18 (`e2e/server/start.ts` dijalankan `node` langsung dengan type stripping), Postgres BE hidup (`docker compose up -d postgres` di repo BE), repo BE dengan `node_modules` dan `.env` di `../be-keuangan` (timpa lewat `E2E_BE_DIR`), port 3100 dan 3101 bebas. Prasyarat yang hilang menggagalkan run dengan pesan yang menyebut penyebab dan cara memperbaikinya.
+- `pnpm test:e2e` menyiapkan semuanya dari nol, menjalankan tes, lalu mematikan semua proses (port 3100/3101 kembali bebas). Bisa diulang tanpa pembersihan manual. Satu berkas: `pnpm test:e2e e2e/smoke.spec.ts`; mode UI: `pnpm test:e2e --ui`.
+- Hasil: `playwright-report/` (`pnpm exec playwright show-report`). Trace dan screenshot hanya untuk tes gagal, di `test-results/` (`pnpm exec playwright show-trace <trace.zip>`). Keduanya di `.gitignore` dan `ignores` ESLint.
+- Log server: `$TMPDIR/batas-harian-e2e/{web-build,api-build,migrate,api,web}.log`.
+
+### 9.2 Yang dilakukan `webServer` (`e2e/server/start.ts`)
+
+1. Cek prasyarat (repo BE, port, Postgres).
+2. Paralel, ke `$TMPDIR/batas-harian-e2e/` (dihapus setiap run):
+   - FE: `vite build --outDir web` dengan `API_URL=http://localhost:3101/api/v1`; GlitchTip dimatikan (`GLITCHTIP_DSN`, `PRIVATE_GLITCHTIP_AUTH_TOKEN` kosong).
+   - API: `tsc -p tsconfig.build.json --outDir api/dist` dari repo BE (`dist/` repo BE milik server dev, tidak disentuh). `api/` berisi symlink `node_modules` dan `.env` milik BE, serta `src` → `dist` dengan `NODE_PATH=api/`, karena kode BE mengimpor `src/...` yang hanya ditulis ulang oleh `nest build`.
+3. `DROP DATABASE … WITH (FORCE)` lalu `CREATE DATABASE` untuk `keuangan_test_e2e` (timpa lewat `E2E_DATABASE_NAME`; nama yang tidak berawalan `keuangan_test_` ditolak), lalu `typeorm migration:run`.
+4. API `node dist/main.js` dengan **cwd = `api/`**: path entitas dan migrasi di `src/database/database.ts` relatif ke cwd (`dist/**/*.entity.js`), cwd lain membuat setiap endpoint 500. Env di atas `.env` BE: `PORT=3101`, `DATABASE_NAME`, `CORS_ORIGINS=http://localhost:3100`, `AUTH_COOKIE_SECURE=true`, `THROTTLE_AUTH_LIMIT=100000` (semua permintaan dari satu IP), `SCHEDULER_ENABLED=false` (cron tidak mengubah data di tengah tes), `DSN_SENTRY` kosong.
+5. `vite preview --outDir web --port 3100 --strictPort`. Playwright menunggu port 3100, lalu setelah tes membunuh seluruh grup proses.
+
+### 9.3 Konfigurasi (`playwright.config.ts`)
+
+Satu proyek `ponsel`: Chromium dengan profil Pixel 7 (UA Android, `isMobile`, sentuh) dan viewport 375×812, `locale: 'id-ID'`, `timezoneId: 'Asia/Jakarta'`, `baseURL` `http://localhost:3100`. Trace `retain-on-failure`, screenshot `only-on-failure`, tanpa retry.
+
+### 9.4 Pembantu (`e2e/support/`)
+
+| Modul    | Isi                                                                                                                                                                                                                                                                                                            |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `api.ts` | `registerUser(request, overrides?)` → `TestUser` (profil + `password` + `accessToken`, email `qa-<id>@example.test`); `createAccount`, `updateBudget`, `listCategories`, `pushTransactions` (lewat `POST /sync/transactions`, gagal bila ada operasi bukan `created`); `authHeaders`, `localDate`, `uniqueId`. |
+| `db.ts`  | `sql<TRow>(text, values?)` di DB uji (driver `pg` dipinjam dari repo BE); `withDatabase(fn)` untuk beberapa kueri dalam satu koneksi.                                                                                                                                                                          |
+| `ui.ts`  | `signInViaUi(page, user)`: masuk lewat `/sign-in` dengan email dan menunggu layar berpindah.                                                                                                                                                                                                                   |
+| `env.ts` | `WEB_URL`, `API_URL`, `DATABASE_NAME`, `BE_DIR`, kredensial DB (env shell, lalu `.env` BE).                                                                                                                                                                                                                    |
+
+Tipe body/respons diimpor dari `#/types/api/*` dan `#/lib/*` (`import type`), jadi pembantu ikut kontrak yang sama dengan aplikasi.
+
+### 9.5 Menulis tes
+
+- Berkas `e2e/**/*.spec.ts`. Impor relatif memakai ekstensi `.ts` (wajib untuk modul yang ikut dimuat `start.ts`; dipakai di semua berkas `e2e/` agar seragam).
+- Setiap tes mendaftarkan akunnya sendiri; DB tidak dikosongkan antar tes. Pengguna tanpa anggaran dialihkan ke onboarding saat membuka Beranda: panggil `updateBudget` dulu bila tes tidak menguji onboarding.
+- Respons yang sulit dipicu (429, 5xx, jaringan putus) disimulasikan dengan `page.route` / `context.setOffline`, bukan dengan membanjiri API.
+- Jest hanya memungut `test/**/*.test.{ts,tsx}`, jadi `e2e/` tidak ikut. `tsc --noEmit`, ESLint, dan Prettier memeriksa `e2e/` dan `playwright.config.ts`.
