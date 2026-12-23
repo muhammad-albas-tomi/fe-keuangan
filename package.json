@@ -36,6 +36,7 @@
     "zustand": "^5.0.16"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@sentry/vite-plugin": "^5.4.0",
     "@swc/core": "^1.16.18",
     "@swc/jest": "^0.2.39",
