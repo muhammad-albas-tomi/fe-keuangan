@@ -72,6 +72,8 @@ const CONTRACT_CODES = [
   'pushEndpointNotAllowed',
   'pushNotConfigured',
   'noPushSubscription',
+  // Validasi `keys` langganan push (BE-2, `attr: keys`).
+  'isPushKeys',
   'dateRangeInvalid',
   'exportTooLarge',
 ]

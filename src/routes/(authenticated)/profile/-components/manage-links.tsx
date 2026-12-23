@@ -19,9 +19,15 @@ const LINKS: ReadonlyArray<{
     title: 'Transaksi berulang',
     subtitle: 'Tagihan dan pemasukan rutin',
   },
+  { to: '/reports', title: 'Laporan', subtitle: 'Ringkasan bulanan dan CSV' },
+  {
+    to: '/profile/notifications',
+    title: 'Notifikasi',
+    subtitle: 'Peringatan batas dan pengingat',
+  },
 ]
 
-/** Pintu ke layar kelola yang tidak punya slot di navigasi bawah (K-12). */
+/** Pintu ke layar yang tidak punya slot di navigasi bawah (K-12). */
 export function ManageLinks() {
   return (
     <nav aria-label="Kelola data">

@@ -2,13 +2,13 @@ import { Link } from '@tanstack/react-router'
 import { useMemo } from 'react'
 
 import { BigNumber, Button, EmptyState } from '#/components/ui'
-import { cardClass, cx, focusRing, noticeClass } from '#/components/ui/cx'
+import { cardClass, cx, noticeClass } from '#/components/ui/cx'
 import { useAccounts } from '#/lib/accounts/queries'
 import { useTransactionsView } from '#/lib/transactions/queries'
 import { accountBalances } from '#/lib/transactions/selectors'
 import { formatRupiah } from '#/utils/rupiah'
 
-import { linkButtonClass } from './link-button'
+import { cardHeaderLinkClass, linkButtonClass } from './link-button'
 
 /**
  * Total saldo akun aktif. Saldo dihitung dari saldo awal + transaksi lokal
@@ -81,13 +81,7 @@ export function BalanceSummary() {
       <div className={cx(cardClass, 'flex flex-col gap-1 p-6')}>
         <div className="flex items-center justify-between gap-4">
           <p className="text-sm text-ink-muted">Total saldo</p>
-          <Link
-            className={cx(
-              '-my-2 -mr-2 inline-flex min-h-11 shrink-0 items-center rounded-full px-2 text-sm font-medium text-brand underline-offset-4 hover:underline',
-              focusRing,
-            )}
-            to="/accounts"
-          >
+          <Link className={cardHeaderLinkClass} to="/accounts">
             Kelola akun
           </Link>
         </div>

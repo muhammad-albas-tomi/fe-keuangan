@@ -1,8 +1,14 @@
-import { useNavigate, useSearch } from '@tanstack/react-router'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 
 import { Button } from '#/components/ui'
-import { cx, noticeClass, pageTitleClass } from '#/components/ui/cx'
+import {
+  cardClass,
+  cx,
+  focusRing,
+  noticeClass,
+  pageTitleClass,
+} from '#/components/ui/cx'
 import { useOnlineStatus } from '#/hooks/use-online-status'
 import { useAuth } from '#/lib/auth/context'
 import type { DailyLimitView } from '#/lib/budgets/daily-limit'
@@ -11,6 +17,7 @@ import { useDailyLimit } from '#/lib/daily-limit/use-daily-limit'
 import { useHistoryReady } from '#/lib/daily-limit/use-history-ready'
 import type { DailyLimitDto } from '#/types/api/daily-limit'
 
+import { AdviceCard } from './advice-card'
 import { BalanceSummary } from './balance-summary'
 import {
   DailyLimitCard,
@@ -18,9 +25,12 @@ import {
   DailyLimitSkeleton,
   NoIncomeCard,
 } from './daily-limit-card'
+import { PrimaryGoalCard } from './primary-goal-card'
+import { RecentTransactions } from './recent-transactions'
 import { RecordSheet } from './record-sheet'
 import { UpcomingBillsCard } from './upcoming-bills-card'
 import { useAutoOpenOnboarding } from './use-auto-open-onboarding'
+import { YesterdaySummary } from './yesterday-summary'
 
 function toView(dto: DailyLimitDto): DailyLimitView {
   return {
@@ -35,10 +45,13 @@ function toView(dto: DailyLimitDto): DailyLimitView {
 }
 
 /**
- * Beranda (F02-3, F05-3, F05-4, F05-7): B_h hari ini sebagai angka terbesar
- * berwarna status, total saldo, dan tombol Catat yang membuka form di sheet.
- * Semua angka dibaca dari penyimpanan perangkat, jadi tetap tampil offline
- * dan berubah seketika setelah mencatat.
+ * Beranda (F02-3, F05-3, F05-4, F05-7, F09, F10): B_h hari ini sebagai angka
+ * terbesar berwarna status, lalu saran, tagihan, ringkasan kemarin, target
+ * utama, total saldo, lima transaksi terakhir, tautan Laporan, dan tombol
+ * Catat yang membuka form di sheet. Angka utama dibaca dari penyimpanan
+ * perangkat, jadi tetap tampil offline dan berubah seketika setelah mencatat.
+ * Kartu tambahan tidak menahan kartu batas harian dan tidak memakai kerangka:
+ * tanpa data, kartu tidak tampil.
  *
  * Pengecualian (T7): selama riwayat belum ditarik penuh (perangkat baru) dan
  * online, angka kartu batas harian diambil dari `GET /daily-limit`; begitu
@@ -109,9 +122,45 @@ export function HomePage() {
         </p>
       )}
 
+      <AdviceCard today={dailyLimit.today} />
+
       <UpcomingBillsCard />
 
+      <YesterdaySummary today={dailyLimit.today} />
+
+      <PrimaryGoalCard />
+
       <BalanceSummary />
+
+      <RecentTransactions today={dailyLimit.today} />
+
+      <Link
+        className={cx(
+          cardClass,
+          'flex min-h-16 items-center justify-between gap-3 px-5 py-4',
+          focusRing,
+        )}
+        to="/reports"
+      >
+        <span className="flex min-w-0 flex-col">
+          <span className="text-base font-medium text-ink">Laporan</span>
+          <span className="text-sm text-ink-muted">
+            Ringkasan pemasukan dan pengeluaran tiap bulan
+          </span>
+        </span>
+        <svg
+          aria-hidden="true"
+          className="size-5 shrink-0 text-ink-muted"
+          fill="none"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth="2"
+          viewBox="0 0 24 24"
+        >
+          <path d="m9 6 6 6-6 6" />
+        </svg>
+      </Link>
 
       <Button
         aria-label="Catat transaksi"

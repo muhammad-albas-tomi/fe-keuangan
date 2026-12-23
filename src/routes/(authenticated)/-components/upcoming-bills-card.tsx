@@ -1,11 +1,13 @@
 import { Link } from '@tanstack/react-router'
 import { useMemo } from 'react'
 
-import { cardClass, cx, focusRing } from '#/components/ui/cx'
+import { cardClass, cx } from '#/components/ui/cx'
 import { useOnlineStatus } from '#/hooks/use-online-status'
 import { useUpcomingRecurring } from '#/lib/recurring/queries'
 import type { RecurringUpcomingDto } from '#/types/api/recurring'
 import { formatRupiah } from '#/utils/rupiah'
+
+import { cardHeaderLinkClass } from './link-button'
 
 const MAX_ITEMS = 3
 
@@ -56,13 +58,7 @@ export function UpcomingBillsCard() {
         <h2 className="text-base font-medium text-ink">
           Tagihan segera jatuh tempo
         </h2>
-        <Link
-          className={cx(
-            '-my-2 -mr-2 inline-flex min-h-11 shrink-0 items-center rounded-full px-2 text-sm font-medium text-brand underline-offset-4 hover:underline',
-            focusRing,
-          )}
-          to="/recurring"
-        >
+        <Link className={cardHeaderLinkClass} to="/recurring">
           Kelola
         </Link>
       </div>

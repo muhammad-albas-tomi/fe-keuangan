@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 
-import { onlineOnly } from '#/lib/notifications/online-only'
+import { onlineOnly } from '#/lib/query/online-only'
 import type { MonthlyReportParams } from '#/types/api/report'
 
 import {
@@ -22,24 +22,38 @@ export function monthlyReportQueryKey(params: MonthlyReportParams) {
   return [...reportsQueryKey, 'monthly', params.periodStart ?? null]
 }
 
+/**
+ * Angka laporan berubah setiap ada transaksi tersinkron, jadi `staleTime`
+ * global (5 menit) tidak dipakai: diambil ulang setiap layar dibuka, saat
+ * periode berganti, dan saat koneksi kembali. Cache hanya pengisi sementara.
+ */
+const alwaysFresh = { staleTime: 0, refetchOnMount: true } as const
+
 /** Daftar periode laporan. Online saja: kueri ditahan selama offline. */
 export function useReportPeriods() {
   return useQuery({
     queryKey: reportPeriodsQueryKey,
     queryFn: fetchReportPeriods,
     retry: false,
+    ...alwaysFresh,
   })
 }
 
 /**
  * Laporan bulanan. `budgetNotFound` (404) dan `incomeRequired` (400) sampai
- * sebagai `ApiError` (`hasErrorCode`) untuk tampilan kosong.
+ * sebagai `ApiError` (`hasErrorCode`) untuk tampilan kosong. `enabled: false`
+ * menahan kueri, mis. selama periode yang dipilih belum diketahui.
  */
-export function useMonthlyReport(params: MonthlyReportParams = {}) {
+export function useMonthlyReport(
+  params: MonthlyReportParams = {},
+  { enabled = true }: { enabled?: boolean } = {},
+) {
   return useQuery({
     queryKey: monthlyReportQueryKey(params),
     queryFn: () => fetchMonthlyReport(params),
     retry: false,
+    enabled,
+    ...alwaysFresh,
   })
 }
 

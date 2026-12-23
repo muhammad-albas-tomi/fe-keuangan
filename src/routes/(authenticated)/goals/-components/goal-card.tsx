@@ -3,8 +3,8 @@ import type { ReactNode } from 'react'
 
 import { formatLocalDate } from '#/components/transactions/transaction-values'
 import { Button, StatusBadge } from '#/components/ui'
-import type { StatusTone } from '#/components/ui'
 import { cardClass, cx } from '#/components/ui/cx'
+import { goalProgressTone, goalSpendingBadge } from '#/lib/goals/status'
 import type { GoalDto } from '#/types/api/goal'
 import { formatRupiah } from '#/utils/rupiah'
 
@@ -23,29 +23,6 @@ export interface GoalCardProps {
   onDelete: (goal: GoalDto) => void
 }
 
-const SPENDING_WARN_PERCENT = 80
-
-/** Warna bilah progres: batas belanja memakai D-02 (80% waspada, >100% lewat). */
-function progressTone(goal: GoalDto): 'bg-brand' | 'bg-warn' | 'bg-danger' {
-  if (goal.type === 'savings') return 'bg-brand'
-  if (goal.progressPercent > 100) return 'bg-danger'
-
-  return goal.progressPercent >= SPENDING_WARN_PERCENT ? 'bg-warn' : 'bg-brand'
-}
-
-function spendingBadge(
-  goal: GoalDto,
-): { tone: StatusTone; label: string } | null {
-  if (goal.type !== 'spending_cap') return null
-  if (goal.progressPercent > 100)
-    return { tone: 'bad', label: 'Melewati batas' }
-  if (goal.progressPercent >= SPENDING_WARN_PERCENT) {
-    return { tone: 'warn', label: 'Waspada' }
-  }
-
-  return null
-}
-
 /** Satu target: progres %, kebutuhan per bulan, perkiraan tanggal, aksi. */
 export function GoalCard({
   goal,
@@ -61,7 +38,7 @@ export function GoalCard({
   const archived = goal.archivedAt !== null
   const savings = goal.type === 'savings'
   const done = savings && goal.progressPercent >= 100
-  const badge = spendingBadge(goal)
+  const badge = goalSpendingBadge(goal)
 
   return (
     <li>
@@ -119,7 +96,7 @@ export function GoalCard({
             role="progressbar"
           >
             <div
-              className={cx('h-full rounded-full', progressTone(goal))}
+              className={cx('h-full rounded-full', goalProgressTone(goal))}
               style={{ width: `${Math.min(goal.progressPercent, 100)}%` }}
             />
           </div>

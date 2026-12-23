@@ -101,6 +101,58 @@ describe('lib/reports/queries', () => {
     ])
   })
 
+  it('dengan staleTime global 5 menit, periode dan laporan tetap diambil ulang setiap layar dibuka', async () => {
+    // Sama dengan bawaan `getQueryClient`.
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { staleTime: 5 * 60 * 1000, refetchOnMount: false },
+      },
+    })
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    )
+    const params = { periodStart: '2026-11-01' }
+
+    serve({
+      'GET /reports/periods': (config) => item(config, [makePeriod()]),
+      'GET /reports/monthly': (config) => item(config, makeMonthlyReport()),
+    })
+
+    const first = renderHook(
+      () => [useReportPeriods(), useMonthlyReport(params)] as const,
+      { wrapper },
+    )
+
+    await waitFor(() => expect(first.result.current[1].isSuccess).toBe(true))
+    expect(requests).toHaveLength(2)
+    first.unmount()
+
+    const second = renderHook(
+      () => [useReportPeriods(), useMonthlyReport(params)] as const,
+      { wrapper },
+    )
+
+    await waitFor(() => expect(requests).toHaveLength(4))
+    await waitFor(() => expect(second.result.current[1].isFetching).toBe(false))
+  })
+
+  it('useMonthlyReport: enabled false menahan request', async () => {
+    const { wrapper } = setup()
+
+    serve({})
+
+    const { result } = renderHook(
+      () => useMonthlyReport({}, { enabled: false }),
+      { wrapper },
+    )
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(result.current.fetchStatus).toBe('idle')
+    expect(requests).toHaveLength(0)
+  })
+
   it('useMonthlyReport: budgetNotFound sampai sebagai ApiError tanpa retry', async () => {
     const { wrapper } = setup()
 

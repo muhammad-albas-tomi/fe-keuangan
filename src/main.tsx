@@ -4,6 +4,8 @@ import { RouterProvider, createRouter } from '@tanstack/react-router'
 import ReactDOM from 'react-dom/client'
 
 import { AuthProvider } from '#/lib/auth/context'
+// Efek samping: menangkap `beforeinstallprompt` sejak awal (NFR-PWA).
+import '#/lib/pwa/install-prompt'
 import { getQueryClient } from '#/lib/query'
 import { env } from './config/env'
 import { routeTree } from './routeTree.gen'

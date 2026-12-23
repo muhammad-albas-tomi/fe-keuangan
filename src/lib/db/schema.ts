@@ -90,6 +90,13 @@ export const PWA_INSTALL_DISMISSED_KEY = 'pwa.installDismissed'
  */
 export const PWA_FIRST_VISIT_KEY = 'pwa.firstVisitOn'
 
+/**
+ * kv: endpoint Web Push yang didaftarkan akun pemilik dari perangkat ini.
+ * Ikut terhapus saat pemilik berganti atau keluar, jadi langganan peramban
+ * yang endpoint-nya tidak sama dengan nilai ini bukan milik akun sesi (F10-2).
+ */
+export const PUSH_ENDPOINT_KEY = 'push.endpoint'
+
 export function upgradeSchema(
   db: IDBPDatabase<BatasHarianDB>,
   oldVersion: number,

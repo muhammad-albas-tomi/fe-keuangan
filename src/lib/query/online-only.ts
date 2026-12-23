@@ -3,11 +3,10 @@ import { AxiosError } from 'axios'
 import { ApiError } from '#/lib/errors/api-error'
 
 /**
- * Data S4 (saran, notifikasi, laporan, ekspor) hanya online (A-S4-4): saat
- * peramban offline, fungsi ditolak sebagai error jaringan tanpa request,
+ * Pembungkus fungsi kueri/mutasi yang hanya online (A-S3-4, A-S4-4): saat
+ * peramban offline, panggilan ditolak sebagai error jaringan tanpa request,
  * sehingga pemetaan error memberi pesan koneksi yang sama dengan kegagalan
- * jaringan sungguhan. Salinan `onlineOnly` di `#/lib/recurring/queries`
- * (tidak diekspor di sana).
+ * jaringan sungguhan.
  */
 export function onlineOnly<TVariables, TData>(
   fn: (variables: TVariables) => Promise<TData>,

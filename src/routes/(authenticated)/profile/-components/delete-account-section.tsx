@@ -3,6 +3,7 @@ import { useId, useState } from 'react'
 import { Button, Dialog, TextField } from '#/components/ui'
 import { deleteAccountAction } from '#/lib/auth'
 import { profileNavigation } from '#/lib/profile/navigation'
+import { releasePushOnAccountDeleted } from '#/lib/pwa/push'
 
 export function DeleteAccountSection({ online }: { online: boolean }) {
   const formId = useId()
@@ -35,6 +36,8 @@ export function DeleteAccountSection({ online }: { online: boolean }) {
     const result = await deleteAccountAction(password)
 
     if (result.ok) {
+      // Langganan di server ikut terhapus bersama akun; cabut di peramban.
+      await releasePushOnAccountDeleted()
       // Tombol tetap terkunci sampai dokumen dimuat ulang.
       profileNavigation.toSignIn({ accountDeleted: true })
 

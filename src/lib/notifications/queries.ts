@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { onlineOnly } from '#/lib/query/online-only'
 import type { NotificationSettings } from '#/types/api/notifications'
 
 import {
@@ -8,7 +9,6 @@ import {
   sendTestNotification,
   updateNotificationSettings,
 } from './api'
-import { onlineOnly } from './online-only'
 
 export const pushConfigQueryKey: string[] = ['push', 'config']
 

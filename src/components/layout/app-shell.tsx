@@ -1,9 +1,11 @@
 import { Outlet, useLocation } from '@tanstack/react-router'
 import { useEffect } from 'react'
 
+import { InstallBanner } from '#/components/pwa/install-banner'
 import { OfflineBanner } from '#/components/pwa/offline-banner'
 import { SyncIndicator } from '#/components/sync/sync-indicator'
 import { requestPersistentStorage } from '#/lib/pwa/persist-storage'
+import { usePushOwnerGuard } from '#/lib/pwa/push-status'
 
 import { BottomNav } from './bottom-nav'
 import { NAV_ITEMS } from './nav-items'
@@ -20,6 +22,7 @@ export function AppShell() {
   useEffect(() => {
     void requestPersistentStorage()
   }, [])
+  usePushOwnerGuard()
 
   return (
     <div className="min-h-dvh bg-brand text-ink">
@@ -29,6 +32,7 @@ export function AppShell() {
       >
         <OfflineBanner />
         <SyncIndicator />
+        {inOnboarding ? null : <InstallBanner />}
         <main className="flex flex-1 flex-col px-5 py-6">
           <Outlet />
         </main>

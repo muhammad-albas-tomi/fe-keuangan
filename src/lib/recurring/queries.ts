@@ -1,9 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AxiosError } from 'axios'
 import { useEffect } from 'react'
 
 import { useOnlineStatus } from '#/hooks/use-online-status'
-import { ApiError } from '#/lib/errors/api-error'
+import { onlineOnly } from '#/lib/query/online-only'
 import type {
   RecurringListParams,
   RecurringRuleDto,
@@ -75,27 +74,6 @@ export function useUpcomingRecurring(params: RecurringUpcomingParams = {}) {
     queryFn: () => fetchUpcomingRecurring(params),
     retry: false,
   })
-}
-
-/**
- * Mutasi aturan hanya online (A-S3-4): saat peramban offline ditolak sebagai
- * error jaringan tanpa request, sehingga `mapRecurringError` memberi pesan
- * koneksi yang sama dengan kegagalan jaringan sungguhan.
- */
-function onlineOnly<TVariables, TData>(
-  mutationFn: (variables: TVariables) => Promise<TData>,
-) {
-  return (variables: TVariables) => {
-    if (!navigator.onLine) {
-      return Promise.reject(
-        ApiError.fromAxiosError(
-          new AxiosError('Network Error', AxiosError.ERR_NETWORK),
-        ),
-      )
-    }
-
-    return mutationFn(variables)
-  }
 }
 
 /**

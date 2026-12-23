@@ -20,7 +20,9 @@ import { Route as authenticatedCategoriesIndexRouteImport } from './routes/(auth
 import { Route as authenticatedGoalsIndexRouteImport } from './routes/(authenticated)/goals/index'
 import { Route as authenticatedOnboardingIndexRouteImport } from './routes/(authenticated)/onboarding/index'
 import { Route as authenticatedProfileIndexRouteImport } from './routes/(authenticated)/profile/index'
+import { Route as authenticatedProfileNotificationsRouteImport } from './routes/(authenticated)/profile/notifications'
 import { Route as authenticatedRecurringIndexRouteImport } from './routes/(authenticated)/recurring/index'
+import { Route as authenticatedReportsIndexRouteImport } from './routes/(authenticated)/reports/index'
 import { Route as authenticatedTransactionsIndexRouteImport } from './routes/(authenticated)/transactions/index'
 
 const authRouteRoute = authRouteRouteImport.update({
@@ -81,10 +83,22 @@ const authenticatedProfileIndexRoute =
     path: '/profile/',
     getParentRoute: () => authenticatedRouteRoute,
   } as any)
+const authenticatedProfileNotificationsRoute =
+  authenticatedProfileNotificationsRouteImport.update({
+    id: '/profile/notifications',
+    path: '/profile/notifications',
+    getParentRoute: () => authenticatedRouteRoute,
+  } as any)
 const authenticatedRecurringIndexRoute =
   authenticatedRecurringIndexRouteImport.update({
     id: '/recurring/',
     path: '/recurring/',
+    getParentRoute: () => authenticatedRouteRoute,
+  } as any)
+const authenticatedReportsIndexRoute =
+  authenticatedReportsIndexRouteImport.update({
+    id: '/reports/',
+    path: '/reports/',
     getParentRoute: () => authenticatedRouteRoute,
   } as any)
 const authenticatedTransactionsIndexRoute =
@@ -98,6 +112,7 @@ export interface FileRoutesByFullPath {
   '/sign-in': typeof authSignInRoute
   '/sign-up': typeof authSignUpRoute
   '/': typeof authenticatedIndexRoute
+  '/profile/notifications': typeof authenticatedProfileNotificationsRoute
   '/accounts/': typeof authenticatedAccountsIndexRoute
   '/budget/': typeof authenticatedBudgetIndexRoute
   '/categories/': typeof authenticatedCategoriesIndexRoute
@@ -105,12 +120,14 @@ export interface FileRoutesByFullPath {
   '/onboarding/': typeof authenticatedOnboardingIndexRoute
   '/profile/': typeof authenticatedProfileIndexRoute
   '/recurring/': typeof authenticatedRecurringIndexRoute
+  '/reports/': typeof authenticatedReportsIndexRoute
   '/transactions/': typeof authenticatedTransactionsIndexRoute
 }
 export interface FileRoutesByTo {
   '/sign-in': typeof authSignInRoute
   '/sign-up': typeof authSignUpRoute
   '/': typeof authenticatedIndexRoute
+  '/profile/notifications': typeof authenticatedProfileNotificationsRoute
   '/accounts': typeof authenticatedAccountsIndexRoute
   '/budget': typeof authenticatedBudgetIndexRoute
   '/categories': typeof authenticatedCategoriesIndexRoute
@@ -118,6 +135,7 @@ export interface FileRoutesByTo {
   '/onboarding': typeof authenticatedOnboardingIndexRoute
   '/profile': typeof authenticatedProfileIndexRoute
   '/recurring': typeof authenticatedRecurringIndexRoute
+  '/reports': typeof authenticatedReportsIndexRoute
   '/transactions': typeof authenticatedTransactionsIndexRoute
 }
 export interface FileRoutesById {
@@ -127,6 +145,7 @@ export interface FileRoutesById {
   '/(auth)/sign-in': typeof authSignInRoute
   '/(auth)/sign-up': typeof authSignUpRoute
   '/(authenticated)/': typeof authenticatedIndexRoute
+  '/(authenticated)/profile/notifications': typeof authenticatedProfileNotificationsRoute
   '/(authenticated)/accounts/': typeof authenticatedAccountsIndexRoute
   '/(authenticated)/budget/': typeof authenticatedBudgetIndexRoute
   '/(authenticated)/categories/': typeof authenticatedCategoriesIndexRoute
@@ -134,6 +153,7 @@ export interface FileRoutesById {
   '/(authenticated)/onboarding/': typeof authenticatedOnboardingIndexRoute
   '/(authenticated)/profile/': typeof authenticatedProfileIndexRoute
   '/(authenticated)/recurring/': typeof authenticatedRecurringIndexRoute
+  '/(authenticated)/reports/': typeof authenticatedReportsIndexRoute
   '/(authenticated)/transactions/': typeof authenticatedTransactionsIndexRoute
 }
 export interface FileRouteTypes {
@@ -142,6 +162,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/sign-up'
     | '/'
+    | '/profile/notifications'
     | '/accounts/'
     | '/budget/'
     | '/categories/'
@@ -149,12 +170,14 @@ export interface FileRouteTypes {
     | '/onboarding/'
     | '/profile/'
     | '/recurring/'
+    | '/reports/'
     | '/transactions/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/sign-in'
     | '/sign-up'
     | '/'
+    | '/profile/notifications'
     | '/accounts'
     | '/budget'
     | '/categories'
@@ -162,6 +185,7 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/profile'
     | '/recurring'
+    | '/reports'
     | '/transactions'
   id:
     | '__root__'
@@ -170,6 +194,7 @@ export interface FileRouteTypes {
     | '/(auth)/sign-in'
     | '/(auth)/sign-up'
     | '/(authenticated)/'
+    | '/(authenticated)/profile/notifications'
     | '/(authenticated)/accounts/'
     | '/(authenticated)/budget/'
     | '/(authenticated)/categories/'
@@ -177,6 +202,7 @@ export interface FileRouteTypes {
     | '/(authenticated)/onboarding/'
     | '/(authenticated)/profile/'
     | '/(authenticated)/recurring/'
+    | '/(authenticated)/reports/'
     | '/(authenticated)/transactions/'
   fileRoutesById: FileRoutesById
 }
@@ -264,11 +290,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof authenticatedProfileIndexRouteImport
       parentRoute: typeof authenticatedRouteRoute
     }
+    '/(authenticated)/profile/notifications': {
+      id: '/(authenticated)/profile/notifications'
+      path: '/profile/notifications'
+      fullPath: '/profile/notifications'
+      preLoaderRoute: typeof authenticatedProfileNotificationsRouteImport
+      parentRoute: typeof authenticatedRouteRoute
+    }
     '/(authenticated)/recurring/': {
       id: '/(authenticated)/recurring/'
       path: '/recurring'
       fullPath: '/recurring/'
       preLoaderRoute: typeof authenticatedRecurringIndexRouteImport
+      parentRoute: typeof authenticatedRouteRoute
+    }
+    '/(authenticated)/reports/': {
+      id: '/(authenticated)/reports/'
+      path: '/reports'
+      fullPath: '/reports/'
+      preLoaderRoute: typeof authenticatedReportsIndexRouteImport
       parentRoute: typeof authenticatedRouteRoute
     }
     '/(authenticated)/transactions/': {
@@ -297,6 +337,7 @@ const authRouteRouteWithChildren = authRouteRoute._addFileChildren(
 
 interface authenticatedRouteRouteChildren {
   authenticatedIndexRoute: typeof authenticatedIndexRoute
+  authenticatedProfileNotificationsRoute: typeof authenticatedProfileNotificationsRoute
   authenticatedAccountsIndexRoute: typeof authenticatedAccountsIndexRoute
   authenticatedBudgetIndexRoute: typeof authenticatedBudgetIndexRoute
   authenticatedCategoriesIndexRoute: typeof authenticatedCategoriesIndexRoute
@@ -304,11 +345,14 @@ interface authenticatedRouteRouteChildren {
   authenticatedOnboardingIndexRoute: typeof authenticatedOnboardingIndexRoute
   authenticatedProfileIndexRoute: typeof authenticatedProfileIndexRoute
   authenticatedRecurringIndexRoute: typeof authenticatedRecurringIndexRoute
+  authenticatedReportsIndexRoute: typeof authenticatedReportsIndexRoute
   authenticatedTransactionsIndexRoute: typeof authenticatedTransactionsIndexRoute
 }
 
 const authenticatedRouteRouteChildren: authenticatedRouteRouteChildren = {
   authenticatedIndexRoute: authenticatedIndexRoute,
+  authenticatedProfileNotificationsRoute:
+    authenticatedProfileNotificationsRoute,
   authenticatedAccountsIndexRoute: authenticatedAccountsIndexRoute,
   authenticatedBudgetIndexRoute: authenticatedBudgetIndexRoute,
   authenticatedCategoriesIndexRoute: authenticatedCategoriesIndexRoute,
@@ -316,6 +360,7 @@ const authenticatedRouteRouteChildren: authenticatedRouteRouteChildren = {
   authenticatedOnboardingIndexRoute: authenticatedOnboardingIndexRoute,
   authenticatedProfileIndexRoute: authenticatedProfileIndexRoute,
   authenticatedRecurringIndexRoute: authenticatedRecurringIndexRoute,
+  authenticatedReportsIndexRoute: authenticatedReportsIndexRoute,
   authenticatedTransactionsIndexRoute: authenticatedTransactionsIndexRoute,
 }
 

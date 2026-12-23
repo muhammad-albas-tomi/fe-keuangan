@@ -4,6 +4,7 @@ import { Button, ConfirmDialog } from '#/components/ui'
 import { signOutAction } from '#/lib/auth'
 import { countPending } from '#/lib/db/outbox'
 import { profileNavigation } from '#/lib/profile/navigation'
+import { releasePushOnSignOut } from '#/lib/pwa/push'
 
 export function SignOutSection({ online }: { online: boolean }) {
   const [open, setOpen] = useState(false)
@@ -28,6 +29,9 @@ export function SignOutSection({ online }: { online: boolean }) {
   async function handleConfirm() {
     setPending(true)
 
+    // Selagi token masih ada: perangkat ini berhenti menerima notifikasi akun
+    // ini. Berbatas waktu dan tidak pernah gagal, jadi tidak menahan keluar.
+    await releasePushOnSignOut()
     await signOutAction()
     // Muat ulang dokumen: state memori ikut terbuang.
     profileNavigation.toSignIn()

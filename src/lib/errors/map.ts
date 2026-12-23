@@ -66,6 +66,9 @@ export const errorMessages = {
   pushNotConfigured: 'Notifikasi belum tersedia. Coba lagi nanti.',
   noPushSubscription:
     'Belum ada perangkat yang mengaktifkan notifikasi. Aktifkan notifikasi dulu.',
+  // Validasi `keys` langganan push (BE-2): data dari peramban tidak lengkap.
+  isPushKeys:
+    'Peramban memberi data notifikasi yang tidak lengkap. Coba aktifkan lagi, atau pakai peramban lain.',
   dateRangeInvalid:
     'Rentang tanggal tidak valid. Tanggal akhir tidak boleh sebelum tanggal awal, maksimal 366 hari.',
   exportTooLarge:

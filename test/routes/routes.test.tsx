@@ -397,7 +397,7 @@ describe('routes', () => {
       )
     })
 
-    it('rute Sprint 2 dan tujuan navigasi bawah terdaftar di routeTree', () => {
+    it('rute Sprint 2–4 dan tujuan navigasi bawah terdaftar di routeTree', () => {
       const registered = Object.keys(getRouter().routesByPath)
 
       expect(registered).toEqual(
@@ -407,6 +407,8 @@ describe('routes', () => {
           '/goals',
           '/onboarding',
           '/recurring',
+          '/reports',
+          '/profile/notifications',
         ]),
       )
 

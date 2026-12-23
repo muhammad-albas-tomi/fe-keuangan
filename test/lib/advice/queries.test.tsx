@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { QueryClientConfig } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 
@@ -22,8 +23,10 @@ function makeAdvice(overrides: Partial<AdviceDto> = {}): AdviceDto {
   }
 }
 
-function setup() {
-  const client = new QueryClient()
+const TODAY = '2026-12-23'
+
+function setup(config?: QueryClientConfig) {
+  const client = new QueryClient(config)
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   )
@@ -48,7 +51,10 @@ describe('lib/advice/queries', () => {
     })
 
     const view = renderHook(
-      () => ({ advice: useAdvice(), feedback: useAdviceFeedback() }),
+      () => ({
+        advice: useAdvice({ today: TODAY, enabled: true }),
+        feedback: useAdviceFeedback(),
+      }),
       { wrapper },
     )
 
@@ -104,5 +110,98 @@ describe('lib/advice/queries', () => {
     expect(requests).toHaveLength(0)
     expect(getAdviceErrorMessage(error)).toBe(NETWORK_ERROR_MESSAGE)
     expect(view.result.current.advice.data).toEqual(ADVICE)
+  })
+
+  it('hanya saran `shownOn` = today, paling banyak dua', async () => {
+    const { wrapper } = setup()
+
+    serve({
+      'GET /advice': (config) =>
+        item(config, [
+          makeAdvice({ id: 'kemarin', shownOn: '2026-12-22' }),
+          ...ADVICE,
+          makeAdvice({ id: 'adv-3' }),
+        ]),
+    })
+
+    const { result } = renderHook(
+      () => useAdvice({ today: TODAY, enabled: true }),
+      { wrapper },
+    )
+
+    await waitFor(() => expect(result.current.data).toEqual(ADVICE))
+  })
+
+  it('enabled false: tanpa request', async () => {
+    const { wrapper } = setup()
+
+    serve({ 'GET /advice': (config) => item(config, ADVICE) })
+    renderHook(() => useAdvice({ today: TODAY, enabled: false }), { wrapper })
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+
+    expect(requests).toHaveLength(0)
+  })
+
+  it('diambil ulang setiap dibuka lagi dan saat aplikasi kembali difokuskan, walau default aplikasi menahan 5 menit', async () => {
+    // Default sama dengan `getQueryClient` aplikasi.
+    const { client, wrapper } = setup({
+      defaultOptions: {
+        queries: {
+          staleTime: 1000 * 60 * 5,
+          refetchOnWindowFocus: false,
+          refetchOnMount: false,
+        },
+      },
+    })
+    const gets = () => requests.filter((r) => r.url === '/advice').length
+
+    serve({ 'GET /advice': (config) => item(config, ADVICE) })
+
+    const first = renderHook(() => useAdvice({ today: TODAY, enabled: true }), {
+      wrapper,
+    })
+
+    await waitFor(() => expect(first.result.current.data).toEqual(ADVICE))
+    first.unmount()
+
+    const second = renderHook(
+      () => useAdvice({ today: TODAY, enabled: true }),
+      { wrapper },
+    )
+
+    // Data lama langsung tampil sambil diambil ulang.
+    expect(second.result.current.data).toEqual(ADVICE)
+    await waitFor(() => expect(gets()).toBe(2))
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))
+    })
+
+    await waitFor(() => expect(gets()).toBe(3))
+  })
+
+  it('today berganti (lewat tengah malam): kueri baru diambil, saran kemarin di cache tidak tampil', async () => {
+    const { wrapper } = setup()
+    const yesterday = makeAdvice({ shownOn: '2026-12-22' })
+
+    // Server masih mengembalikan saran kemarin (mis. zona server berbeda).
+    serve({ 'GET /advice': (config) => item(config, [yesterday]) })
+
+    const view = renderHook(
+      ({ today }) => useAdvice({ today, enabled: true }),
+      { wrapper, initialProps: { today: '2026-12-22' } },
+    )
+
+    await waitFor(() => expect(view.result.current.data).toEqual([yesterday]))
+
+    view.rerender({ today: TODAY })
+
+    expect(view.result.current.data).toBeUndefined()
+    await waitFor(() => expect(view.result.current.data).toEqual([]))
+    expect(requests.filter((r) => r.url === '/advice')).toHaveLength(2)
   })
 })
